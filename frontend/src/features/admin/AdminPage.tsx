@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { useAuth } from "../../lib/auth";
 import { adminText } from "../../lib/admin-i18n";
 import { AuthPage } from "../auth/AuthPages";
+import { AdminSupportInbox } from "./AdminSupportInbox";
 import {
   ApiError,
   adminAdjustBalance,
@@ -194,6 +195,7 @@ export function AdminPage() {
   const [selectedUser, setSelectedUser] = useState<AdminUserRecord | null>(null);
   const [selectedUserAddresses, setSelectedUserAddresses] = useState<AdminPayoutAddress[]>([]);
   const [selectedUserSupport, setSelectedUserSupport] = useState<Array<Record<string, unknown>>>([]);
+  const selectedSupportProfileUidRef = useRef("");
   const [profileRelatedLoading, setProfileRelatedLoading] = useState(false);
   const [creditAmount, setCreditAmount] = useState<Record<string, string>>({});
   const [creditReference, setCreditReference] = useState<Record<string, string>>({});
@@ -247,7 +249,8 @@ export function AdminPage() {
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
   const [ordersSource, setOrdersSource] = useState("unknown");
   const [support, setSupport] = useState<Array<Record<string, unknown>>>([]);
-  const [supportSearch, setSupportSearch] = useState("");
+  const [supportRefreshing, setSupportRefreshing] = useState(false);
+  const supportThreads = useMemo(() => groupSupportThreads(support), [support]);
   const [pendingSupportProfileUid, setPendingSupportProfileUid] = useState("");
   const [payoutAddresses, setPayoutAddresses] = useState<AdminPayoutAddress[]>([]);
   const [editingPayoutAddress, setEditingPayoutAddress] = useState<AdminPayoutAddress | null>(null);
@@ -631,6 +634,7 @@ export function AdminPage() {
   const selectUser = async (uid: string) => {
     if (!token) return;
     const requestId = ++userDetailRequestRef.current;
+    selectedSupportProfileUidRef.current = uid;
     setBusy(true); setError(""); setNotice("");
     // A failed user-detail read must never leave another user's balances or
     // manual-credit controls on screen as if they belonged to the new selection.
@@ -1236,25 +1240,37 @@ export function AdminPage() {
       const snapshot = await getAdminSupportMessages(token);
       const messages = (snapshot.messages || []) as unknown as Array<Record<string, unknown>>;
       setSupport(messages);
-      setSelectedUserSupport(messages.filter(message => String(message.uid || message.user_id || "") === uid));
+      if (selectedSupportProfileUidRef.current === uid) {
+        setSelectedUserSupport(messages.filter(message => String(message.uid || message.user_id || "") === uid));
+      }
       setNotice(result.audit_sync_pending ? "Conversation marked read; audit delivery is pending." : "Conversation marked as read.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Conversation read state could not be saved."); }
     finally { setBusy(false); }
   };
 
+  const updateSupportDraft = (uid: string, draft: string) => {
+    setSupportReply(current => ({ ...current, [uid]: draft }));
+    // An edited message must not reuse the previous draft's idempotency key.
+    setSupportReplyRequestIds(current => {
+      const next = { ...current };
+      delete next[uid];
+      return next;
+    });
+  };
+
   const refreshSupportQueue = async () => {
-    if (!token) return;
+    if (!token || supportRefreshing || busy) return;
     const requestId = ++supportQueueRequestRef.current;
-    setSupport([]); setError(""); setNotice("");
+    setSupportRefreshing(true); setError(""); setNotice("");
     try {
       const snapshot = await getAdminSupportMessages(token);
       if (requestId !== supportQueueRequestRef.current) return;
       setSupport((snapshot.messages || []) as unknown as Array<Record<string, unknown>>);
-      setNotice("Support queue refreshed.");
     } catch (reason) {
       if (requestId !== supportQueueRequestRef.current) return;
-      setSupport([]);
       setError(reason instanceof Error ? reason.message : "Support queue could not be refreshed.");
+    } finally {
+      setSupportRefreshing(false);
     }
   };
 
@@ -1358,13 +1374,14 @@ export function AdminPage() {
         readReceiptPending ? " The reply was sent, but the read receipt could not be saved; refresh the conversation." : ""
       ].join("");
       const queueRequestId = ++supportQueueRequestRef.current;
-      setSupport([]);
       try {
         const snapshot = await getAdminSupportMessages(token);
         if (queueRequestId !== supportQueueRequestRef.current) return;
         const messages = (snapshot.messages || []) as unknown as Array<Record<string, unknown>>;
         setSupport(messages);
-        setSelectedUserSupport(messages.filter(message => String(message.uid || message.user_id || "") === uid));
+        if (selectedSupportProfileUidRef.current === uid) {
+          setSelectedUserSupport(messages.filter(message => String(message.uid || message.user_id || "") === uid));
+        }
         setNotice(successMessage);
       } catch {
         if (queueRequestId !== supportQueueRequestRef.current) return;
@@ -1783,17 +1800,12 @@ export function AdminPage() {
       </CardContent></Card>
       {editingPayoutAddress ? <Card><CardHeader><CardTitle>{adminText("Edit bank payout details")}</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 sm:grid-cols-2">{([["account_holder","Account holder"],["bank_name","Bank name"],["account_number","Local account number"],["iban","IBAN"],["country","Country code"],["routing_number","Routing number"],["swift","SWIFT / BIC"],["bank_address","Bank address"],["note","Note"]] as const).map(([key,label])=><label key={key} className="space-y-1 text-sm"><span>{adminText(label)}</span><input value={payoutAddressDraft[key]} disabled={busy||!hasPermission("payout_addresses.manage")} onChange={event=>setPayoutAddressDraft(current=>({...current,[key]:event.target.value}))} className="w-full rounded-lg border border-brand-border bg-brand-surface-2 px-3 py-2 text-sm text-brand-text"/></label>)}</div><label className="block space-y-1 text-sm"><span>{adminText("Reason for change (required)")}</span><textarea value={payoutAddressDraft.reason} onChange={event=>setPayoutAddressDraft(current=>({...current,reason:event.target.value}))} rows={2} maxLength={200} className="w-full rounded-lg border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text"/></label><div className="flex gap-2"><Button disabled={busy||!hasPermission("payout_addresses.manage")||!payoutAddressDraft.reason.trim()} onClick={()=>void savePayoutAddress()}>{adminText("Save changes")}</Button><Button variant="outline" disabled={busy} onClick={()=>setEditingPayoutAddress(null)}>{adminText("Cancel")}</Button></div></CardContent></Card>:null}
     </div> : null}
-    {!loading && tab === "support" ? <Card><CardHeader className="flex flex-row items-center justify-between"><CardTitle>{adminText("Support messages")}</CardTitle><Button size="sm" variant="outline" disabled={busy} onClick={()=>void refreshSupportQueue()}>{adminText("Refresh queue")}</Button></CardHeader><CardContent className="space-y-3">
-      <input value={supportSearch} onChange={event=>setSupportSearch(event.target.value)} placeholder={adminText("Search support by UID or email")} aria-label={adminText("Search support by UID or email")} className="h-11 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 text-sm text-brand-text outline-none focus:border-brand-accent/60"/>
-      {groupSupportThreads(support).filter(thread=>{const q=supportSearch.trim().toLowerCase();return !q||thread.uid.toLowerCase().includes(q)||thread.email.toLowerCase().includes(q);}).map(thread=>{const latest=thread.messages[thread.messages.length-1];return <div key={thread.uid} className="rounded-xl border border-brand-border p-3">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm font-semibold text-brand-text">{thread.email||thread.uid}</p><p className="text-xs text-brand-text-muted">{thread.uid}</p><p className="mt-2 line-clamp-2 break-words text-sm text-brand-text-muted">{latest?(latest.from==="admin"?adminText("Latest reply")+": ":adminText("Latest customer message")+": ")+asText(latest.content):"—"}</p><p className="mt-1 text-[11px] text-brand-text-muted">{formatDate(thread.latestTime)}</p></div>
-        <div className="flex flex-wrap items-center gap-2"><Badge variant={thread.unanswered > 0?"warning":"success"}>{thread.unanswered > 0?adminText("Awaiting reply")+" · "+thread.unanswered:adminText("Replied")}</Badge>{thread.adminUnreadCount > 0?<Badge variant="info">{adminText("Unread")+" · "+thread.adminUnreadCount}</Badge>:null}<Button size="sm" variant="outline" onClick={()=>{setSearchInput(thread.uid);setPendingSupportProfileUid(thread.uid);setTab("users");}}>{adminText("Open user profile")}</Button>{thread.adminUnreadCount > 0?<Button size="sm" variant="outline" disabled={busy} onClick={()=>void markSupportThreadRead(thread.uid)}>{adminText("Mark read")}</Button>:null}</div></div>
-        <div className="mt-3 space-y-2 rounded-lg bg-brand-surface-2/50 p-3">{thread.messages.map((message,index)=><div key={asText(message.id)||index} className={message.from==="admin"?"ml-5 rounded-lg bg-brand-accent/10 p-2.5":"mr-5 rounded-lg bg-brand-surface p-2.5"}><div className="flex items-center justify-between gap-2"><Badge variant={message.from==="admin"?"outline":"secondary"}>{message.from==="admin"?adminText("Administrator"):adminText("Customer")}</Badge><span className="text-[11px] text-brand-text-muted">{formatDate(asText(message.time))}</span></div><p className="mt-2 whitespace-pre-wrap break-words text-sm">{asText(message.content)}</p></div>)}</div>
-        <textarea value={supportReply[thread.uid]||""} onChange={event=>{setSupportReply(current=>({...current,[thread.uid]:event.target.value}));try{setSupportReplyRequestIds(current=>({...current,[thread.uid]:window.crypto.randomUUID()}));}catch{setError("Secure support reply request IDs are unavailable in this browser. No reply was sent.");}}} rows={2} className="mt-3 w-full rounded-lg border border-brand-border bg-brand-surface-2 p-2 text-sm text-brand-text" placeholder={adminText("Reply to customer")}/><Button size="sm" className="mt-2" disabled={busy||!supportReply[thread.uid]?.trim()||!hasPermission("support.reply")} onClick={()=>void replySupport(thread.uid)}>{adminText("Send reply")}</Button>
-      </div>;})}
-      {support.length===0?<p className="rounded-lg border border-dashed border-brand-border p-6 text-center text-sm text-brand-text-muted">暂无客服消息。</p>:null}
-      {support.length>0&&!groupSupportThreads(support).some(thread=>{const q=supportSearch.trim().toLowerCase();return !q||thread.uid.toLowerCase().includes(q)||thread.email.toLowerCase().includes(q);})?<p className="rounded-lg border border-dashed border-brand-border p-6 text-center text-sm text-brand-text-muted">{adminText("No support conversations match this search.")}</p>:null}
-    </CardContent></Card> : null}
+    {!loading && tab === "support" && hasPermission("support.read") ? (
+      <AdminSupportInbox threads={supportThreads} drafts={supportReply} busy={busy} refreshing={supportRefreshing}
+        canReply={hasPermission("support.reply")} onRefresh={() => void refreshSupportQueue()}
+        onDraft={updateSupportDraft} onSend={uid => void replySupport(uid)} onRead={uid => void markSupportThreadRead(uid)}
+        onProfile={hasPermission("users.read") ? (uid => { setSearchInput(uid); setPendingSupportProfileUid(uid); setTab("users"); }) : undefined} />
+    ) : null}
     {!loading && tab === "support-faq" ? <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)]">
       <Card>
         <CardHeader>

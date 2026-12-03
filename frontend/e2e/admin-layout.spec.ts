@@ -156,3 +156,115 @@ test("admin pending KYC overview shortcut opens and focuses the same read-only q
   await expect(page.locator("#admin-section-heading")).toBeFocused();
   await expect(page.getByText("暂无待审核 KYC 申请。")).toBeVisible();
 });
+
+test("admin support inbox keeps customers, conversation, and details separate @routing", async ({ page, baseURL }, info) => {
+  const phone = info.project.name === "mobile-chromium";
+  if (phone) await page.setViewportSize({ width: 320, height: 760 });
+  const origin = new URL(baseURL!).origin;
+  await mockAdmin(page, origin);
+  const replies: Array<Record<string, unknown>> = [];
+  const reads: string[] = [];
+  const alpha = "customer-alpha-extra-long-address@example.invalid";
+  const beta = "customer-beta@example.invalid";
+  const longMessage = "mock-segment".repeat(40);
+  const messages = [
+    { uid: "uid-beta", email: beta, id: "m1", from: "user", content: "Beta asks about verification", time: "2026-11-04T10:01:00Z", admin_unread_count: 0, unanswered_count: 0 },
+    { uid: "uid-beta", email: beta, id: "m2", from: "admin", content: "Beta receives private reply", time: "2026-11-04T10:02:00Z", admin_unread_count: 0, unanswered_count: 0 },
+    ...Array.from({ length: 18 }, (_, i) => ({
+      uid: "uid-alpha", email: alpha, id: `a${i}`, from: "user",
+      content: i === 17 ? longMessage : `Alpha message ${i}`,
+      time: `2026-11-04T11:${String(i).padStart(2, "0")}:00Z`, admin_unread_count: 18, unanswered_count: 18,
+    })),
+  ];
+  await page.route("**/api/admin/support/messages", route => route.fulfill({ json: { ok: true, messages } }));
+  await page.route("**/api/admin/support/read", route => {
+    const body = route.request().postDataJSON();
+    reads.push(body.uid);
+    messages.forEach(row => { if (row.uid === body.uid) row.admin_unread_count = 0; });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/admin/support/reply", route => {
+    const body = route.request().postDataJSON();
+    replies.push(body);
+    messages.push({ uid: body.uid, email: alpha, id: "reply-1", from: "admin", content: body.content, time: "2026-11-04T12:00:00Z", admin_unread_count: 0, unanswered_count: 0 });
+    messages.forEach(row => { if (row.uid === body.uid) row.unanswered_count = 0; });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/admin");
+  const nav = page.getByRole("navigation", { name: "管理功能" });
+  if (phone) await page.getByRole("button", { name: "管理功能" }).click();
+  await nav.getByRole("button", { name: "客服", exact: true }).click();
+  const inbox = page.getByTestId("admin-support-inbox");
+  const queue = inbox.getByRole("region", { name: "会话", exact: true });
+  const chat = inbox.getByRole("region", { name: "当前会话", exact: true });
+  await expect(queue.getByRole("button", { name: alpha, exact: true })).toBeVisible();
+  const filter = queue.getByRole("group", { name: "会话筛选" });
+  await filter.getByRole("button", { name: "待回复", exact: true }).click();
+  await expect(queue.getByRole("button", { name: beta, exact: true })).toHaveCount(0);
+  await filter.getByRole("button", { name: "未读", exact: true }).click();
+  await expect(queue.getByRole("button", { name: beta, exact: true })).toHaveCount(0);
+  await filter.getByRole("button", { name: "全部", exact: true }).click();
+  const search = queue.getByRole("textbox");
+  await search.fill("uid-beta");
+  await expect(queue.getByRole("button", { name: alpha, exact: true })).toHaveCount(0);
+  await search.clear();
+  await queue.getByRole("button", { name: alpha, exact: true }).click();
+  const transcript = chat.getByTestId("admin-support-transcript");
+  await expect(chat.getByRole("heading", { name: alpha })).toBeFocused();
+  await expect(transcript.getByText(longMessage)).toBeVisible();
+  await expect(transcript.getByText("Beta receives private reply")).toHaveCount(0);
+  await expect.poll(() => transcript.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(phone ? 320 : 1440);
+  expect(reads).toEqual([]); // Opening a conversation is read-only until explicitly marked.
+  if (phone) await expect(queue).toBeHidden();
+  else await expect(queue).toBeVisible();
+
+  await chat.getByRole("button", { name: "客户资料" }).click();
+  const details = page.getByRole("dialog", { name: "客户资料" });
+  await expect(details.getByText("uid-alpha", { exact: true })).toBeVisible();
+  await expect(details.getByText("uid-beta", { exact: true })).toHaveCount(0);
+  await details.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(details).toBeHidden();
+
+  const textbox = chat.getByRole("textbox", { name: "回复客户" });
+  await expect(chat.getByRole("button", { name: "发送回复" })).toBeInViewport({ ratio: 1 });
+  await textbox.fill("Reply for Alpha only");
+  await transcript.evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(() => transcript.evaluate(el => el.scrollTop)).toBe(0);
+  const refreshed = page.waitForResponse(r => r.url() === origin + "/api/admin/support/messages");
+  await (phone ? chat : queue).getByRole("button", { name: "刷新队列" }).click();
+  expect((await refreshed).ok()).toBe(true);
+  await expect(textbox).toHaveValue("Reply for Alpha only");
+  await expect.poll(() => transcript.evaluate(el => el.scrollTop)).toBe(0);
+  if (phone) await chat.getByRole("button", { name: "返回会话列表" }).click();
+  await queue.getByRole("button", { name: beta, exact: true }).click();
+  await expect(textbox).toHaveValue("");
+  await expect(transcript.getByText("Beta receives private reply")).toBeVisible();
+  await expect(transcript.getByText(longMessage)).toHaveCount(0);
+  if (phone) await chat.getByRole("button", { name: "返回会话列表" }).click();
+  await queue.getByRole("button", { name: alpha, exact: true }).click();
+  await expect(textbox).toHaveValue("Reply for Alpha only");
+  if (process.env.BTCBOX_ADMIN_LAYOUT_SCREENSHOTS) await page.screenshot({ path: info.outputPath("support.png"), animations: "disabled", scale: "css" });
+  await chat.getByRole("button", { name: "发送回复" }).click();
+  await expect(transcript.getByText("Reply for Alpha only")).toBeVisible();
+  await expect(textbox).toHaveValue("");
+  expect(replies).toHaveLength(1);
+  expect(replies[0]).toMatchObject({ uid: "uid-alpha", content: "Reply for Alpha only", request_id: expect.any(String) });
+  expect(reads).toEqual(["uid-alpha"]);
+});
+
+test("admin support read-only role has no reply or customer profile action @routing", async ({ page, baseURL }, info) => {
+  await mockAdmin(page, new URL(baseURL!).origin, ["support.read"]);
+  await page.route("**/api/admin/support/messages", route => route.fulfill({ json: { ok: true, messages: [{
+    id: "role-mock", uid: "limited-customer", email: "limited@example.invalid", from: "user", content: "Read only fixture", time: "2026-11-24T09:00:00Z",
+  }] } }));
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto("/admin");
+  const inbox = page.getByTestId("admin-support-inbox");
+  await inbox.getByRole("button", { name: "limited@example.invalid", exact: true }).click();
+  await expect(inbox.getByRole("textbox", { name: "回复客户" })).toHaveCount(0);
+  await inbox.getByRole("button", { name: "客户资料" }).click();
+  const details = page.getByRole("dialog", { name: "客户资料" });
+  await expect(details.getByText("limited-customer", { exact: true })).toBeVisible();
+  await expect(details.getByRole("button", { name: /用[户戶].*[檔档]/ })).toHaveCount(0);
+});
