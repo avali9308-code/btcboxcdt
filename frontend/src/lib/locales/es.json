@@ -1921,5 +1921,10 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "No pudimos confirmar si la orden fue aceptada. Revisa «Órdenes abiertas» y «Posiciones» antes de enviar otra.",
   "Technical details": "Detalles técnicos",
   "Request reference": "Referencia de la solicitud",
-  "Reference depth": "Profundidad de referencia"
+  "Reference depth": "Profundidad de referencia",
+  "Attach photo": "Adjuntar imagen",
+  "Remove photo": "Quitar imagen",
+  "Photo attachment": "Imagen adjunta",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Selecciona una imagen JPEG, PNG o WebP de menos de 8 MB.",
+  "Could not load the photo. Try again.": "No se pudo cargar la imagen. Vuelve a intentarlo."
 }

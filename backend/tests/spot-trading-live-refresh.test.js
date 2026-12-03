@@ -243,7 +243,7 @@ test('active account and order pages clear stale snapshots before reload and aft
   assert.ok(orders.includes('setOrders([]);'));
 });
 
-test('withdrawal, KYC and support views clear stale private records before account refresh', () => {
+test('withdrawal and KYC clear stale private records on refresh; support isolates records by account', () => {
   const withdrawStart = pages.indexOf('export function WithdrawPage()');
   const withdrawEnd = pages.indexOf('export function ', withdrawStart + 25);
   const withdraw = pages.slice(withdrawStart, withdrawEnd > withdrawStart ? withdrawEnd : undefined);
@@ -259,14 +259,15 @@ test('withdrawal, KYC and support views clear stale private records before accou
   assert.ok(kyc.includes('setAccount(null);setError('));
   assert.ok(kyc.includes('if(!controller.signal.aborted){setAccount(null);setError('));
 
-  // The support conversation lives in SupportChat; the page component only
-  // composes it, so the stale-record contract is checked against that module.
+  // A fresh conversation component is mounted for a new authenticated UID.
+  // Within one account, polling preserves the displayed snapshot (no flash).
   const support = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/support/SupportChat.tsx'), 'utf8');
-  assert.ok(support.includes('setLoading(true);'));
-  assert.ok(support.includes('setMessages([]);'));
-  assert.ok(support.includes('setMessagesAccountKey("")'));
-  assert.ok(support.includes('pendingStorageKey'));
-  assert.ok(support.includes('currentAccountKeyRef.current !== requestAccountKey'));
+  const supportPages = fs.readFileSync(path.resolve(__dirname, '../../frontend/src/features/support/SupportPages.tsx'), 'utf8');
+  assert.match(supportPages, /<SupportChat key=\{accountUid\}/);
+  assert.match(support, /useState<SupportMessage\[\]>\(\[\]\)/);
+  assert.match(support, /if \(signal\.aborted\) return;\s*setMessages/);
+  assert.match(support, /initial\.abort\(\); background\?\.abort\(\)/);
+  assert.match(support, /if \(!alive\.current\) return;/);
 });
 
 

@@ -22,7 +22,7 @@ test('admin support replies are permission-gated, persisted, audited and idempot
     'body.request_id', 'SUPPORT_REPLY_IDEMPOTENCY_CONFLICT',
     "from: 'admin'", 'admin_id: adminUserId',
     "auditAdmin('support_reply'", 'await saveDB(db)',
-    'await flushAdminAuditOutbox()', 'slice(-500)'
+    'await flushAdminAuditOutbox()', 'trimSupportThread(target)'
   ]) assert.ok(route.includes(contract), 'missing support reply contract: ' + contract);
   assert.ok(client.includes('admin/support/reply'));
   assert.ok(client.includes('request_id: requestId'));

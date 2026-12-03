@@ -28,6 +28,7 @@ export const SUB_PAGE_ROUTES = [
   "/kyc",
   "/earn",
   "/support",
+  "/support/chat",
   "/rewards",
   "/address-book",
   "/fund-password",

@@ -1921,5 +1921,10 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "Không thể xác nhận lệnh đã được chấp nhận hay chưa. Hãy kiểm tra «Lệnh mở» và «Vị thế» trước khi gửi lệnh mới.",
   "Technical details": "Thông tin kỹ thuật",
   "Request reference": "Mã tham chiếu yêu cầu",
-  "Reference depth": "Độ sâu tham chiếu"
+  "Reference depth": "Độ sâu tham chiếu",
+  "Attach photo": "Đính kèm ảnh",
+  "Remove photo": "Xóa ảnh",
+  "Photo attachment": "Ảnh đính kèm",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Chọn ảnh JPEG, PNG hoặc WebP dưới 8 MB.",
+  "Could not load the photo. Try again.": "Không tải được ảnh. Vui lòng thử lại."
 }

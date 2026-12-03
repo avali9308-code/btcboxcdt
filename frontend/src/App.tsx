@@ -23,7 +23,8 @@ const SpotTradingPage = lazy(() => import("./features/pages/Pages").then((m) => 
 const OrdersPage = lazy(() => import("./features/orders/OrdersPage").then((m) => ({ default: m.OrdersPage })));
 const SecondsPage = lazy(() => import("./features/pages/SecondsPage").then((m) => ({ default: m.SecondsPage })));
 const KycPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.KycPage })));
-const SupportPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.SupportPage })));
+const SupportPage = lazy(() => import("./features/support/SupportPages").then((m) => ({ default: m.SupportPage })));
+const SupportConversationPage = lazy(() => import("./features/support/SupportPages").then((m) => ({ default: m.SupportConversationPage })));
 const DepositPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.DepositPage })));
 const WithdrawPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.WithdrawPage })));
 const InternalConversionPage = lazy(() => import("./features/pages/Pages").then((m) => ({ default: m.InternalConversionPage })));
@@ -103,7 +104,7 @@ function CustomerRoutes() {
   // decision consistent so /login/ and /register/ remain standalone auth pages.
   const normalizedPathname = location.pathname.replace(/\/+$/, "") || "/";
   const isStandaloneAuthRoute = ["/login", "/register", "/auth/react-callback"].includes(normalizedPathname);
-  const content = <div key={location.pathname} className="anim-fade-in min-w-0 flex-1"><AccountSetupGate><Suspense fallback={<RouteLoading />}><Routes>
+  const content = <div key={location.pathname} className={`anim-fade-in min-w-0 flex-1 ${normalizedPathname.toLowerCase() === "/support/chat" ? "h-full" : ""}`}><AccountSetupGate><Suspense fallback={<RouteLoading />}><Routes>
     <Route path="/home" element={<Dashboard />} /><Route path="/markets" element={<MarketsPage />} />
     <Route path="/trade-hub" element={<TradeHubPage />} /><Route path="/trade" element={<TradeRedirect />} />
     <Route path="/trade/:symbol" element={<SpotTradingPage />} />
@@ -122,6 +123,7 @@ function CustomerRoutes() {
     <Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/account-setup" element={<Navigate to="/me" replace />} /><Route path="/auth/react-callback" element={<AuthCallbackPage />} />
     <Route path="/kyc" element={<ProtectedAccountRoute><KycPage /></ProtectedAccountRoute>} />
     <Route path="/support" element={<SupportPage />} />
+    <Route path="/support/chat" element={<SupportConversationPage />} />
     {/* Rewards shows only backend-reported values and an honest notice when the programme is not open. */}
     <Route path="/rewards" element={<RewardsPage />} />
     {/* New listings publishes the listed spot pairs and keeps Launchpad explicitly closed. */}

@@ -1921,5 +1921,10 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.",
   "Technical details": "Technical details",
   "Request reference": "Request reference",
-  "Reference depth": "Reference depth"
+  "Reference depth": "Reference depth",
+  "Attach photo": "Attach photo",
+  "Remove photo": "Remove photo",
+  "Photo attachment": "Photo attachment",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Choose a JPEG, PNG or WebP image under 8 MB.",
+  "Could not load the photo. Try again.": "Could not load the photo. Try again."
 }

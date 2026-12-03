@@ -1921,5 +1921,10 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "无法确认该订单是否已被接受。再次下单前，请先查看「未成交委托」和「持仓」。",
   "Technical details": "技术信息",
   "Request reference": "请求编号",
-  "Reference depth": "参考深度"
+  "Reference depth": "参考深度",
+  "Attach photo": "添加图片",
+  "Remove photo": "移除图片",
+  "Photo attachment": "图片附件",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "请选择小于 8 MB 的 JPEG、PNG 或 WebP 图片。",
+  "Could not load the photo. Try again.": "图片加载失败，请重试。"
 }

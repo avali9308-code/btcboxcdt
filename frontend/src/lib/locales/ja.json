@@ -1921,5 +1921,10 @@
   "We couldn't confirm whether this order was accepted. Check Open orders and Positions before placing another order.": "注文が受け付けられたか確認できませんでした。新しく注文する前に「未約定注文」と「ポジション」を確認してください。",
   "Technical details": "技術情報",
   "Request reference": "リクエスト参照番号",
-  "Reference depth": "参照板情報"
+  "Reference depth": "参照板情報",
+  "Attach photo": "画像を添付",
+  "Remove photo": "画像を削除",
+  "Photo attachment": "添付画像",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "8 MB 未満の JPEG、PNG、または WebP 画像を選んでください。",
+  "Could not load the photo. Try again.": "画像を読み込めませんでした。もう一度お試しください。"
 }

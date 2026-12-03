@@ -507,7 +507,7 @@ test("authenticated My account places Orders above secondary links @routing", as
   const orders = main.getByRole("link", { name: "Orders", exact: true });
   await expect(orders).toHaveAttribute("href", "/orders");
   await expect(orders).toBeInViewport();
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Address book", "Support", "Referral & Rewards"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support/chat"], a[href="/rewards"]')).toHaveText(["Orders", "Address book", "Support", "Referral & Rewards"]);
   await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeAttached();
 });
 
@@ -540,7 +540,7 @@ test("My account keeps keyboard focus on Orders while the profile fails and reco
   await retry.click();
   await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
   await expect(orders).toHaveCount(1);
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support/chat"]')).toHaveText(["Orders", "Address book", "Support"]);
   await orders.focus();
   await page.keyboard.press("Tab");
   const addressBook = main.getByRole("link", { name: "Address book", exact: true });

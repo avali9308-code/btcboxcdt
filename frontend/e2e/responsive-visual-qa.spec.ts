@@ -1022,7 +1022,8 @@ test("account and home navigation preserve safe return destinations", async ({ p
   await expect(page).toHaveURL(/\/me$/);
 
   await page.getByRole("main").getByRole("link", { name: "Support" }).click();
-  await expect(page.getByRole("heading", { name: "Customer support" })).toBeVisible();
+  await expect(page).toHaveURL(/\/support\/chat$/);
+  await expect(page.getByRole("heading", { name: "Your conversation", level: 1 })).toBeVisible();
   await page.locator('button[aria-label="Back"]').click();
   await expect(page).toHaveURL(/\/me$/);
 

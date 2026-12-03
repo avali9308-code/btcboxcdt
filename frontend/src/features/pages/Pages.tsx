@@ -26,8 +26,6 @@ import { MarketPickerDialog } from "../trade/MarketPickerDialog";
 import { OrderConfirmDialog, type OrderPreview } from "../trade/OrderConfirmDialog";
 import { priceDeviationPct, shouldConfirmOrder } from "../trade/orderConfirmPolicy";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
-import { SupportFaq } from "../support/SupportFaq";
-import { SupportChat } from "../support/SupportChat";
 import { TerminalOrderBook, aggregateLevels, precisionOptionsFor, DECIMALS_BY_PRECISION, type DepthPrecision, type BookView } from "../trade/TerminalOrderBook";
 import { TerminalOrderForm, type OrderType } from "../trade/TerminalOrderForm";
 import { BottomOrderPanel } from "../trade/BottomOrderPanel";
@@ -127,7 +125,7 @@ export function MyPage(){
  const hasAccountDetails=!loading&&!error&&account&&(signedIn||DEV_OPEN_ACCOUNT_PAGES);
  const accountRow="flex min-h-[52px] items-center gap-3 px-4 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
  const links=[
-  {title:"Support",to:"/support",icon:Headset},
+  {title:"Support",to:signedIn?"/support/chat":"/support",icon:Headset},
   {title:"Trust centre",to:"/trust",icon:ShieldCheck},
   ...(signedIn?[]:[ordersShortcut]),
   {title:"Settings",to:"/settings",icon:ShieldCheck},
@@ -167,8 +165,8 @@ export function MyPage(){
    </div>}
   <div className="account-actions">{links.map(({title,to,icon:Icon})=>{
    // The support row carries a live unread badge so a reply is never missed.
-   const unread=to==="/support"?supportUnread:0;
-   return <Link key={to} to={to} state={to === "/rewards" ? { from: "/me" } : undefined} className="group flex min-w-0 items-center gap-3 p-4 transition-all duration-200 hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><Icon className="h-5 w-5"/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-brand-text">{t(title)}</span></span>{unread>0?<span className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums" aria-label={t("Unread support replies")}>{unread>99?"99+":unread}</span>:null}<ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted transition-colors group-hover:text-brand-text"/></Link>;
+   const unread=to==="/support/chat"?supportUnread:0;
+   return <Link key={to} to={to} state={to === "/support/chat" ? { from: "/me", fromMySupport: true } : to === "/rewards" ? { from: "/me" } : undefined} className="group flex min-w-0 items-center gap-3 p-4 transition-all duration-200 hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><Icon className="h-5 w-5"/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-brand-text">{t(title)}</span></span>{unread>0?<span className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums" aria-label={t("Unread support replies")}>{unread>99?"99+":unread}</span>:null}<ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted transition-colors group-hover:text-brand-text"/></Link>;
   })}</div>
   {status==="authenticated"?<Button variant="outline" className="w-full border-brand-danger/30 text-brand-danger hover:bg-brand-danger/5 hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>:null}
  </PageFrame>;
@@ -1189,27 +1187,6 @@ export function KycPage(){
 }
 
 
-
-/**
- * Displays support conversations and the message composer.
- * Preserves the existing message submission and retrieval behavior.
- */
-export function SupportPage(){
- const {t}=useI18n();
- const navigate=useNavigate();
- const location=useLocation();
- const requestedBack=(location.state as {from?:string}|null)?.from;
- const supportBackTo=requestedBack==="/home"||requestedBack==="/me"?requestedBack:"/me";
- const {status}=useAuth();
- // The conversation itself lives in features/support/SupportChat so the support
- // module owns its own state, retry contract and API calls.
- return <PageFrame title="Customer support" tone="support" onBack={()=>navigate(supportBackTo, { replace: true })}>
-  <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(360px,.88fr)] lg:gap-5">
-   <SupportFaq />
-   {status==="authenticated"?<SupportChat />:<Card className="self-start overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] lg:sticky lg:top-6"><CardHeader className="bg-brand-surface"><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Headset className="h-5 w-5"/></span><div><CardTitle>{t("BTCBOX Help Center")}</CardTitle><CardDescription>{t("Public support information is available without signing in.")}</CardDescription></div></div></CardHeader><CardContent className="space-y-3 text-sm text-brand-text-secondary"><p>{t("For account-specific questions, deposit or withdrawal reviews, and private conversation history, sign in to your BTCBOX account first.")}</p><Button asChild><Link to="/login">{t("Sign in to contact support")}</Link></Button></CardContent></Card>}
-  </div>
- </PageFrame>;
-}
 
 const depositNetworks:Record<string,string[]>={BTC:["BTC"],ETH:["ERC20"],USDT:["TRC20","ERC20","BEP20"],SOL:["SOL"],BNB:["BEP20"],USDC:["ERC20"],ADA:["Cardano"],AVAX:["AVAX-C"],DOT:["Polkadot"],LINK:["ERC20"],LTC:["LTC"],MATIC:["Polygon"],UNI:["ERC20"],TRX:["TRC20"],BCH:["BCH"],ATOM:["Cosmos"],ETC:["ETC"]};
 /**

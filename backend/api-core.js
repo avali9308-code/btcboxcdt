@@ -4,6 +4,10 @@ const crypto = require('crypto');
 const { authorizeSupabaseAdmin } = require('./admin-auth');
 const { hasAdminPermission } = require('./admin-rbac');
 const { isValidIban } = require('./bank-account-validation');
+const {
+  SUPPORT_ATTACHMENT_BUCKET, SUPPORT_ATTACHMENT_MAX_BYTES, parseSupportImage, publicSupportAttachment,
+  supportObjectKey, supportUploadQuota, findSupportAttachment, readBoundedImage,
+} = require('./support-attachments');
 const { hasActiveVersionedSecondsPolicy } = require('./seconds-policy-readiness');
 const { getUsdtUsd, DEFAULT_SYMBOLS } = require('./market-gateway');
 
@@ -35,6 +39,93 @@ function supabaseHeaders() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
   return { 'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' };
 }
+// Buckets must be explicitly provisioned private before upload is advertised.
+let supportBucketCheck = { base: '', expires: 0, ready: false };
+
+function supportStorageUrl() {
+  return String(process.env.SUPABASE_URL || '').replace(/\/+$/, '') + '/storage/v1';
+}
+
+async function supportUploadEnabled() {
+  if (process.env.BTCBOX_SUPPORT_ATTACHMENTS_ENABLED !== '1' || !supabaseStorageConfigured()) return false;
+  const base = supportStorageUrl();
+  if (supportBucketCheck.base === base && supportBucketCheck.expires > Date.now()) return supportBucketCheck.ready;
+  let ready = false;
+  try {
+    const response = await fetch(base + '/bucket/' + SUPPORT_ATTACHMENT_BUCKET, {
+      method: 'GET', headers: supabaseHeaders(), redirect: 'error', signal: AbortSignal.timeout(2500),
+    });
+    if (response.ok) {
+      const bucket = await response.json();
+      ready = bucket.id === SUPPORT_ATTACHMENT_BUCKET && bucket.public === false &&
+        Number(bucket.file_size_limit) === SUPPORT_ATTACHMENT_MAX_BYTES &&
+        Array.isArray(bucket.allowed_mime_types) && bucket.allowed_mime_types.length === 3 &&
+        ['image/jpeg', 'image/png', 'image/webp'].every(mime => bucket.allowed_mime_types.includes(mime));
+    }
+  } catch (_) { /* Leave image upload unavailable; text support still works. */ }
+  supportBucketCheck = { base, ready, expires: Date.now() + (ready ? 60000 : 5000) };
+  return ready;
+}
+
+function supportStorageObjectUrl(key, authenticated = false) {
+  return supportStorageUrl() + '/object/' + (authenticated ? 'authenticated/' : '') +
+    SUPPORT_ATTACHMENT_BUCKET + '/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
+async function storeSupportAttachment(uid, image) {
+  const key = supportObjectKey(uid, image.mime_type);
+  const response = await fetch(supportStorageObjectUrl(key), {
+    method: 'POST', headers: { ...supabaseHeaders(), 'Content-Type': image.mime_type, 'x-upsert': 'false' },
+    body: image.bytes, redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('Support attachment upload failed');
+  return { object_key: key, mime_type: image.mime_type, size_bytes: image.size_bytes, digest: image.digest };
+}
+
+async function deleteSupportAttachments(keys) {
+  if (!keys.length || !supabaseStorageConfigured()) return;
+  try {
+    await fetch(supportStorageUrl() + '/object/' + SUPPORT_ATTACHMENT_BUCKET, {
+      method: 'DELETE', headers: supabaseHeaders(), body: JSON.stringify({ prefixes: keys }),
+      redirect: 'error', signal: AbortSignal.timeout(3000),
+    });
+  } catch (_) { /* Unreferenced files must be reconciled by storage operations. */ }
+}
+
+function trimSupportThread(user) {
+  const thread = user.support_messages;
+  if (thread.length <= 500) return [];
+  const removed = thread.slice(0, -500).flatMap(message => {
+    const attachment = message && findSupportAttachment(user, message.id, thread.length);
+    return attachment ? [attachment.object_key] : [];
+  });
+  user.support_messages = thread.slice(-500);
+  return removed;
+}
+
+async function supportAttachmentResponse(owner, messageId, limit) {
+  const attachment = owner && findSupportAttachment(owner, messageId, limit);
+  if (!attachment) return json({ ok: false, code: 'SUPPORT_ATTACHMENT_NOT_FOUND', msg: 'Attachment not found.' }, 404);
+  if (supabaseStorageConfigured()) {
+    try {
+      const response = await fetch(supportStorageObjectUrl(attachment.object_key, true), {
+        method: 'GET', headers: supabaseHeaders(), redirect: 'error', signal: AbortSignal.timeout(8000),
+      });
+      const bytes = await readBoundedImage(response, attachment.size_bytes);
+      if (crypto.createHash('sha256').update(bytes).digest('hex') !== attachment.digest) throw new Error('Unexpected attachment bytes');
+      return json({ ok: true, attachment: {
+        ...publicSupportAttachment(attachment), data_base64: bytes.toString('base64'),
+      } }, 200, { 'Cache-Control': 'private, no-store' });
+    } catch (_) { /* Don't disclose internal object names or storage responses. */ }
+  }
+  return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Attachment is temporarily unavailable.' }, 503);
+}
+
+function supportMessageAttachment(message) {
+  const attachment = publicSupportAttachment(message && message.attachment);
+  return attachment ? { attachment } : {};
+}
+
 async function supportReadCursorRpc(functionName, payload) {
   if (!supabaseStorageConfigured()) throw new Error('Support read state storage is unavailable');
   const base = process.env.SUPABASE_URL.replace(/\/+$/, '');
@@ -760,7 +851,8 @@ async function saveDB(db) {
       });
       if (!response.ok) throw new Error('Supabase state write failed');
       const saved = await response.json();
-      if (saved !== true) throw new Error('Persistent storage write conflict');
+      if (saved === false) throw new Error('Persistent storage write conflict');
+      if (saved !== true) throw new Error('Unexpected Supabase state write response');
       db._revision = Number(db._revision || 0) + 1;
       return;
     }
@@ -3855,7 +3947,12 @@ async function handleRequest(event, context) {
     if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     const requestId = String(body.request_id || '').trim();
-    if (!content) return json({ ok: false, msg: 'Please enter a message.' }, 400);
+    const includesAttachment = Object.hasOwn(body, 'attachment');
+    const image = includesAttachment ? parseSupportImage(body.attachment) : null;
+    if (includesAttachment && (!image || !/^[A-Za-z0-9_-]{16,100}$/.test(requestId))) {
+      return json({ ok: false, code: 'INVALID_SUPPORT_ATTACHMENT', msg: 'Choose a valid JPEG, PNG, or WebP image within the size limit.' }, 400);
+    }
+    if (!content && !image) return json({ ok: false, msg: 'Please enter a message.' }, 400);
     if (content.length > 2000) return json({ ok: false, msg: 'Messages cannot exceed 2,000 characters.' }, 400);
     user.support_messages = Array.isArray(user.support_messages) ? user.support_messages : [];
     // A stable client request_id makes customer support sends idempotent: a
@@ -3865,19 +3962,44 @@ async function handleRequest(event, context) {
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(requestId)) return json({ ok: false, code: 'INVALID_REQUEST_ID', msg: 'Invalid message request ID. No message was sent.' }, 400);
       const prior = user.support_messages.find(function (message) { return message && message.from === 'user' && message.request_id === requestId; });
       if (prior) {
-        if (String(prior.content || '') !== content) return json({ ok: false, code: 'SUPPORT_MESSAGE_IDEMPOTENCY_CONFLICT', msg: 'This request ID was already used for a different message.' }, 409);
+        if (String(prior.content || '') !== content ||
+            Boolean(prior.attachment) !== Boolean(image) ||
+            (image && (prior.attachment.digest !== image.digest || prior.attachment.mime_type !== image.mime_type))) return json({ ok: false, code: 'SUPPORT_MESSAGE_IDEMPOTENCY_CONFLICT', msg: 'This request ID was already used for a different message.' }, 409);
         return json({ ok: true, duplicate: true, message_id: prior.id, time: prior.time });
       }
     }
     const messageId = 'M' + Date.now() + crypto.randomBytes(3).toString('hex');
     const entry = { id: messageId, from: 'user', content: content, time: nowStr() };
     if (requestId) entry.request_id = requestId;
+    if (image) {
+      const quota = supportUploadQuota(user);
+      if (!quota) return json({ ok: false, code: 'SUPPORT_ATTACHMENT_LIMIT', msg: 'Image upload limit reached. You can still send text.' }, 429);
+      if (!await supportUploadEnabled()) {
+        return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Image upload is temporarily unavailable. You can still send text.' }, 503);
+      }
+      try { entry.attachment = await storeSupportAttachment(user.uid, image); }
+      catch (_) { return json({ ok: false, code: 'SUPPORT_ATTACHMENT_UNAVAILABLE', msg: 'Image upload is temporarily unavailable. You can still send text.' }, 503); }
+      user.support_attachment_window = quota;
+    }
     user.support_messages.push(entry);
-    // Keep the conversation bounded so repeated submissions cannot grow the
-    // per-user record without limit. Preserve the newest messages.
-    if (user.support_messages.length > 500) user.support_messages = user.support_messages.slice(-500);
-    await saveDB(db);
+    const trimmedKeys = trimSupportThread(user);
+    try { await saveDB(db); }
+    catch (error) {
+      // Only an explicit CAS conflict proves the new object is not referenced.
+      // On an ambiguous response, keep it for reconciliation rather than deleting a possibly committed image.
+      if (entry.attachment && error.message === 'Persistent storage write conflict') {
+        await deleteSupportAttachments([entry.attachment.object_key]);
+      }
+      throw error;
+    }
+    await deleteSupportAttachments(trimmedKeys);
     return json({ ok: true, duplicate: false, message_id: messageId, time: entry.time });
+  }
+
+  // ---------- GET /api/support/attachment ----------
+  if (path === 'support/attachment' && method === 'GET') {
+    if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
+    return await supportAttachmentResponse(user, (event.queryStringParameters || {}).message_id, 50);
   }
 
   // ---------- GET /api/support/messages ----------
@@ -3892,14 +4014,18 @@ async function handleRequest(event, context) {
       .map(function (message) {
         // Customer history exposes conversation fields only, never staff IDs,
         // idempotency keys, or internal audit-event identifiers.
-        return { id: String(message.id || ''), from: message.from, content: message.content, time: message.time };
+        return { id: String(message.id || ''), from: message.from, content: message.content, time: message.time, ...supportMessageAttachment(message) };
       });
     const lastVisibleAdminMessage = messages.slice().reverse().find(function (message) {
       return message.from === 'admin' && message.id && message.time;
     });
     // Advance only through an administrator message actually included in this response.
     if (lastVisibleAdminMessage) await markSupportConversationRead(user.uid, lastVisibleAdminMessage);
-    return json({ ok: true, messages: messages });
+    return json({
+      ok: true, messages: messages,
+      attachment_upload_enabled: await supportUploadEnabled(),
+      attachment_max_bytes: SUPPORT_ATTACHMENT_MAX_BYTES,
+    });
   }
 
   // ---------- GET /api/support/faq（帮助中心公开条目）----------
@@ -4201,6 +4327,7 @@ async function handleRequest(event, context) {
       if (['withdraw/approve','withdraw/reject','withdraw/mark-paid'].includes(route) && verb === 'POST') return 'withdrawals.review';
       if (route === 'orders' && verb === 'GET') return 'orders.read';
       if (route === 'support/messages' && verb === 'GET') return 'support.read';
+      if (route === 'support/attachment' && verb === 'GET') return 'support.read';
       if (route === 'support/read' && verb === 'POST') return 'support.read';
       if (route === 'support/reply' && verb === 'POST') return 'support.reply';
       if (route === 'support/faq' && verb === 'GET') return 'support.read';
@@ -4510,6 +4637,7 @@ async function handleRequest(event, context) {
       delete safeUser.withdrawals;
       delete safeUser.earn_records;
       delete safeUser.support_messages;
+      delete safeUser.support_attachment_window;
       // Balances are financial data too; remove the copied legacy snapshot before permission-scoped projection.
       delete safeUser.balances;
       delete safeUser.financial_balance_source;
@@ -5211,9 +5339,10 @@ async function handleRequest(event, context) {
         request_id: requestId
       };
       target.support_messages.push(message);
-      if (target.support_messages.length > 500) target.support_messages = target.support_messages.slice(-500);
+      const trimmedKeys = trimSupportThread(target);
       await auditAdmin('support_reply', uid, 'Support reply sent; message_id=' + message.id, adminUserId);
       await saveDB(db);
+      await deleteSupportAttachments(trimmedKeys);
       const auditFlush = await flushAdminAuditOutbox();
       return json({ ok: true, duplicate: false, message_id: message.id, time: message.time, audit_sync_pending: auditFlush.pending });
     }
@@ -5251,6 +5380,14 @@ async function handleRequest(event, context) {
       await saveDB(db);
       const auditFlush = await flushAdminAuditOutbox();
       return json({ ok: true, duplicate: false, unread: 0, audit_sync_pending: auditFlush.pending, msg: 'Conversation marked as read.' });
+    }
+
+    // GET /api/admin/support/attachment — requires support.read, as message history does.
+    if (sub === 'support/attachment' && method === 'GET') {
+      const params = event.queryStringParameters || {};
+      const uid = params.uid;
+      const owner = typeof uid === 'string' && uid.length <= 128 && Object.hasOwn(db.users, uid) ? db.users[uid] : null;
+      return await supportAttachmentResponse(owner, params.message_id, 100);
     }
 
     // GET /api/admin/support/messages — return UID-scoped recent conversation windows.
@@ -5299,7 +5436,8 @@ async function handleRequest(event, context) {
             content: String(m.content || ''),
             time: String(m.time || ''),
             admin_unread_count: unreadCount,
-            unanswered_count: unansweredCount
+            unanswered_count: unansweredCount,
+            ...supportMessageAttachment(m)
           });
         });
       });
