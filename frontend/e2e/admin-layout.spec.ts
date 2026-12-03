@@ -268,3 +268,104 @@ test("admin support read-only role has no reply or customer profile action @rout
   await expect(details.getByText("limited-customer", { exact: true })).toBeVisible();
   await expect(details.getByRole("button", { name: /用[户戶].*[檔档]/ })).toHaveCount(0);
 });
+
+for (const receiptOnReload of [false, true]) {
+  test(`admin support preserves an uncertain request after reload (receipt visible: ${receiptOnReload}) @routing`, async ({ page, baseURL }, info) => {
+    const phone = info.project.name === "mobile-chromium";
+    if (phone) await page.setViewportSize({ width: 320, height: 760 });
+    await mockAdmin(page, new URL(baseURL!).origin);
+    const replies: Array<Record<string, string>> = [];
+    const accepted = new Map<string, Record<string, string>>();
+    let queueCanSeeReceipt = false;
+    const customer = "restored@example.invalid";
+    const other = "other@example.invalid";
+    await page.route("**/api/admin/support/messages", route => route.fulfill({ json: { ok: true, messages: [
+      { id: "fixture-one", uid: "restored-customer", email: customer, from: "user", content: "Synthetic customer question", time: "2026-11-04T12:00:00Z" },
+      { id: "fixture-two", uid: "other-customer", email: other, from: "user", content: "Unrelated synthetic conversation", time: "2026-11-04T11:00:00Z" },
+      ...(queueCanSeeReceipt ? [...accepted].map(([id, row]) => ({
+        id: "sent-" + id, uid: row.uid, email: customer, from: "admin",
+        content: row.content, time: "2026-11-04T13:00:00Z", reply_request_id: id,
+      })) : []),
+    ] } }));
+    await page.route("**/api/admin/support/read", route => route.fulfill({ json: { ok: true } }));
+    await page.route("**/api/admin/support/reply", route => {
+      const body = route.request().postDataJSON() as Record<string, string>;
+      replies.push(body);
+      if (!accepted.has(body.request_id)) accepted.set(body.request_id, body);
+      if (replies.length === 1) return route.abort("timedout");
+      queueCanSeeReceipt = true;
+      return route.fulfill({ json: { ok: true, duplicate: true } });
+    });
+    const inbox = page.getByTestId("admin-support-inbox");
+    const queue = inbox.getByRole("region", { name: "会话", exact: true });
+    const chat = inbox.getByRole("region", { name: "当前会话", exact: true });
+    const field = chat.getByRole("textbox", { name: "回复客户" });
+    const retry = chat.getByRole("button", { name: "重试原回复", exact: true });
+    const openInbox = async () => {
+      const nav = page.getByRole("navigation", { name: "管理功能" });
+      if (phone) await page.getByRole("button", { name: "管理功能" }).click();
+      await nav.getByRole("button", { name: "客服", exact: true }).click();
+    };
+    const choose = async (email: string) => {
+      const back = chat.getByRole("button", { name: "返回会话列表" });
+      if (phone && await back.isVisible()) await back.click();
+      await queue.getByRole("button", { name: email, exact: true }).click();
+    };
+
+    await page.goto("/admin");
+    await openInbox();
+    await choose(customer);
+    await field.fill("Synthetic reply kept across the reload");
+    await chat.getByRole("button", { name: "发送回复", exact: true }).click();
+    await expect(retry).toBeEnabled();
+    await expect(field).toHaveAttribute("readonly", "");
+    expect(replies).toHaveLength(1);
+
+    queueCanSeeReceipt = receiptOnReload;
+    await page.reload();
+    await openInbox();
+    await choose(other);
+    await expect(field).toHaveValue("");
+    await choose(customer);
+    expect(replies).toHaveLength(1); // Reload and selecting a customer never send.
+    if (receiptOnReload) {
+      await expect(field).toHaveValue("");
+      await expect(retry).toHaveCount(0);
+    } else {
+      await expect(field).toHaveValue("Synthetic reply kept across the reload");
+      await expect(field).toHaveAttribute("readonly", "");
+      await retry.click();
+      await expect(field).toHaveValue("");
+      expect(replies).toHaveLength(2);
+      expect(replies[1]).toEqual(replies[0]);
+    }
+    await expect(chat.getByTestId("admin-support-transcript").getByText("Synthetic reply kept across the reload", { exact: true })).toHaveCount(1);
+    expect(accepted.size).toBe(1);
+  });
+}
+
+test("admin cannot send support reply if the tab cannot save its pending request @routing", async ({ page, baseURL }, info) => {
+  const phone = info.project.name === "mobile-chromium";
+  if (phone) await page.setViewportSize({ width: 320, height: 760 });
+  await mockAdmin(page, new URL(baseURL!).origin, ["support.read", "support.reply"]);
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("btcbox.admin.support-pending.")) throw new DOMException("Test storage access denied", "SecurityError");
+      return write.apply(this, [key, value]);
+    };
+  });
+  await page.route("**/api/admin/support/messages", route => route.fulfill({ json: { ok: true, messages: [{
+    id: "blocked-fixture", uid: "blocked-customer", email: "blocked@example.invalid", from: "user",
+    content: "Synthetic storage test", time: "2026-11-04T12:00:00Z",
+  }] } }));
+  let sends = 0;
+  await page.route("**/api/admin/support/reply", route => { sends += 1; return route.abort(); });
+  await page.goto("/admin");
+  const inbox = page.getByTestId("admin-support-inbox");
+  await inbox.getByRole("button", { name: "blocked@example.invalid", exact: true }).click();
+  await inbox.getByRole("textbox", { name: "回复客户" }).fill("Never send without a saved request");
+  await inbox.getByRole("button", { name: "发送回复", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("无法安全保存待发回复，未发送。");
+  expect(sends).toBe(0);
+});

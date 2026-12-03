@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { adminText } from "../../lib/admin-i18n";
 import { cn } from "../../lib/utils";
+import { supportReplyRetryExpired, type PendingSupportReply } from "./support-reply-intent";
 
 type SupportThread = {
   uid: string;
@@ -61,8 +62,11 @@ function CustomerDetails({ thread, onProfile }: { thread: SupportThread; onProfi
 type ChatActions = {
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   draft: string;
+  pending?: PendingSupportReply;
   busy: boolean;
   canReply: boolean;
+  storageReady: boolean;
+  storageFault: boolean;
   onBack: () => void;
   onRefresh: () => void;
   refreshing: boolean;
@@ -80,7 +84,8 @@ function Chat({ thread, actions }: { thread: SupportThread; actions: ChatActions
   useLayoutEffect(() => {
     if (scroller.current && followLatest.current) scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [lastMessage?.id, lastMessage?.time, thread.messages.length]);
-  const canSend = actions.canReply && !actions.busy && !!actions.draft.trim();
+  const expired = !!actions.pending && supportReplyRetryExpired(actions.pending);
+  const canSend = actions.canReply && actions.storageReady && !actions.busy && !expired && !!actions.draft.trim();
   return (
     <>
       <header className="flex min-w-0 items-center gap-1.5 border-b border-brand-border px-2 py-2 sm:gap-2 sm:px-4">
@@ -128,20 +133,27 @@ function Chat({ thread, actions }: { thread: SupportThread; actions: ChatActions
         </ol>
       </div>
       {actions.canReply ? (
-        <form onSubmit={(event) => { event.preventDefault(); if (canSend) actions.onSend(thread.uid); }} className="flex min-w-0 shrink-0 items-end gap-2 border-t border-brand-border bg-brand-surface p-2 sm:p-3">
-          <textarea value={actions.draft} onChange={event => actions.onDraft(thread.uid, event.target.value)}
-            rows={2} maxLength={2000} disabled={actions.busy} aria-label={adminText("Reply to customer")} placeholder={adminText("Reply to customer")}
+        <form onSubmit={(event) => { event.preventDefault(); if (canSend) actions.onSend(thread.uid); }} className="shrink-0 border-t border-brand-border bg-brand-surface p-2 sm:p-3">
+          {actions.storageFault || actions.pending ? <p role="status" className="mb-1.5 text-xs text-brand-warning">
+            {adminText(actions.storageFault ? "Support reply storage is unavailable. Check the conversation before sending." :
+              expired ? "Saved reply expired. Check the conversation before sending another reply." : "Support reply confirmation pending.")}
+          </p> : null}
+          <div className="flex min-w-0 items-end gap-2"><textarea value={actions.draft} onChange={event => actions.onDraft(thread.uid, event.target.value)}
+            rows={2} maxLength={2000} readOnly={!!actions.pending} disabled={actions.busy || !actions.storageReady} aria-label={adminText("Reply to customer")} placeholder={adminText("Reply to customer")}
             className="min-h-16! min-w-0 flex-1 sm:min-h-20! resize-none rounded-md border border-brand-border bg-brand-bg px-2.5 py-2 text-sm text-brand-text outline-none focus:border-brand-accent sm:px-3" />
-          <Button type="submit" size="sm" className="min-h-10 shrink-0" disabled={!canSend}>{adminText("Send reply")}</Button>
+          <Button type="submit" size="sm" className="min-h-10 shrink-0" disabled={!canSend}>{adminText(actions.pending ? "Retry original reply" : "Send reply")}</Button></div>
         </form>
       ) : null}
     </>
   );
 }
 
-export function AdminSupportInbox({ threads, drafts, busy, refreshing, canReply, onRefresh, onDraft, onSend, onRead, onProfile }: {
+export function AdminSupportInbox({ threads, drafts, pendingReplies, storageReady, storageFault, busy, refreshing, canReply, onRefresh, onDraft, onSend, onRead, onProfile }: {
   threads: SupportThread[];
   drafts: Record<string, string>;
+  pendingReplies: ReadonlyMap<string, PendingSupportReply>;
+  storageReady: boolean;
+  storageFault: boolean;
   busy: boolean;
   refreshing: boolean;
   canReply: boolean;
@@ -232,7 +244,8 @@ export function AdminSupportInbox({ threads, drafts, busy, refreshing, canReply,
       </section>
       <section aria-label={adminText("Current conversation")} className={cn("min-h-0 min-w-0 flex-col sm:flex", showMobileChat ? "flex" : "hidden")}>
         {active ? <Chat key={active.uid} thread={active} actions={{
-          headingRef, draft: drafts[active.uid] ?? "", busy: busy || refreshing, canReply, onDraft, onSend, onRead, onProfile, onRefresh, refreshing,
+          headingRef, draft: pendingReplies.get(active.uid)?.content ?? drafts[active.uid] ?? "",
+          pending: pendingReplies.get(active.uid), storageReady, storageFault, busy: busy || refreshing, canReply, onDraft, onSend, onRead, onProfile, onRefresh, refreshing,
           onBack: () => { focusTarget.current = "search"; setMobileChat(false); },
         }} /> : <p className="m-auto px-5 text-center text-sm text-brand-text-muted">{adminText("Choose a conversation")}</p>}
       </section>

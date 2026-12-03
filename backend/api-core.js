@@ -5298,6 +5298,9 @@ async function handleRequest(event, context) {
             from: m.from,
             content: String(m.content || ''),
             time: String(m.time || ''),
+            ...(m.from === 'admin' && String(m.admin_id || '') === String(adminUserId) &&
+              /^[A-Za-z0-9_-]{16,100}$/.test(String(m.request_id || ''))
+              ? { reply_request_id: String(m.request_id) } : {}),
             admin_unread_count: unreadCount,
             unanswered_count: unansweredCount
           });

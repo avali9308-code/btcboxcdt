@@ -1098,6 +1098,7 @@ export interface SupportMessage {
   from: "user" | "admin";
   content: string;
   time: string;
+  reply_request_id?: string; // Admin inbox only, scoped to the sending administrator.
 }
 
 export interface AdminPayoutAddress {

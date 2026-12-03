@@ -9,6 +9,7 @@ import { useAuth } from "../../lib/auth";
 import { adminText } from "../../lib/admin-i18n";
 import { AuthPage } from "../auth/AuthPages";
 import { AdminSupportInbox } from "./AdminSupportInbox";
+import { loadSupportReplyIntents, saveSupportReplyIntents, supportReplyRetryExpired, type PendingSupportReply } from "./support-reply-intent";
 import {
   ApiError,
   adminAdjustBalance,
@@ -215,7 +216,6 @@ export function AdminPage() {
   const [freezeReason, setFreezeReason] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newEmail, setNewEmail] = useState("");
-  const [directMessage, setDirectMessage] = useState("");
   const [withdrawals, setWithdrawals] = useState<AdminWithdrawalRecord[]>([]);
   const [reviewQueueLoading, setReviewQueueLoading] = useState(false);
   const [payoutReferences, setPayoutReferences] = useState<Record<string, string>>({});
@@ -267,7 +267,7 @@ export function AdminPage() {
   const [supportFaqOrder, setSupportFaqOrder] = useState("0");
   const [supportFaqEnabled, setSupportFaqEnabled] = useState(true);
   const [supportReply, setSupportReply] = useState<Record<string, string>>({});
-  const [supportReplyRequestIds, setSupportReplyRequestIds] = useState<Record<string, string>>({});
+  const [supportOutbox, setSupportOutbox] = useState<{ owner: string; list: PendingSupportReply[]; fault: boolean }>({ owner: "", list: [], fault: false });
   const [adminMemberships, setAdminMemberships] = useState<Array<{user_id:string;status:"active"|"suspended"|"revoked";revision:number;permissions:string[];created_at?:string;updated_at?:string}>>([]);
   const [adminCandidates, setAdminCandidates] = useState<AdminUserRecord[]>([]);
   const [adminSearch, setAdminSearch] = useState("");
@@ -312,6 +312,55 @@ export function AdminPage() {
     return !!session && (session.is_super_admin || session.permissions.includes(permission));
   }, [session]);
 
+  const replyOwner = authStatus === "authenticated" && hasPermission("support.reply") ? session?.user_id ?? "" : "";
+  const replyStorageReady = !!replyOwner && supportOutbox.owner === replyOwner && !supportOutbox.fault;
+  const pendingReplies = useMemo(() => new Map(
+    (replyStorageReady ? supportOutbox.list : []).map(intent => [intent.uid, intent]),
+  ), [replyStorageReady, supportOutbox.list]);
+  const supportReplyText = (uid: string) => pendingReplies.get(uid)?.content ?? supportReply[uid] ?? "";
+  const supportReplyExpired = (uid: string) => {
+    const intent = pendingReplies.get(uid);
+    return !!intent && supportReplyRetryExpired(intent);
+  };
+
+  useEffect(() => {
+    if (!replyOwner) {
+      setSupportOutbox({ owner: "", list: [], fault: false });
+      if (authStatus !== "loading") setSupportReply({});
+      return;
+    }
+    setSupportReply({});
+    try {
+      setSupportOutbox({ owner: replyOwner, list: loadSupportReplyIntents(window.sessionStorage, replyOwner), fault: false });
+    } catch {
+      setSupportOutbox({ owner: replyOwner, list: [], fault: true });
+    }
+  }, [replyOwner, authStatus]);
+
+  // A queue or profile read can independently confirm an accepted reply, but
+  // absence is never proof of rejection: the list is a bounded recent window.
+  useEffect(() => {
+    if (!replyOwner || !replyStorageReady || !supportOutbox.list.length) return;
+    const messages = [...support, ...selectedUserSupport];
+    const confirmed = supportOutbox.list.filter(intent => !supportReplyLocksRef.current[intent.uid] &&
+      messages.some(row => row.from === "admin" && (row.uid || row.user_id) === intent.uid &&
+        row.reply_request_id === intent.requestId && row.content === intent.content));
+    if (!confirmed.length) return;
+    try {
+      const saved = loadSupportReplyIntents(window.sessionStorage, replyOwner);
+      const next = saved.filter(intent => !confirmed.some(row => row.uid === intent.uid && row.requestId === intent.requestId));
+      saveSupportReplyIntents(window.sessionStorage, replyOwner, next);
+      setSupportOutbox({ owner: replyOwner, list: next, fault: false });
+      setSupportReply(current => {
+        const nextDrafts = { ...current };
+        confirmed.forEach(intent => { if (nextDrafts[intent.uid]?.trim() === intent.content) delete nextDrafts[intent.uid]; });
+        return nextDrafts;
+      });
+    } catch {
+      setSupportOutbox({ owner: replyOwner, list: [], fault: true });
+    }
+  }, [replyOwner, replyStorageReady, supportOutbox.list, support, selectedUserSupport]);
+
   const refreshTokenAndSession = useCallback(async () => {
     const accessToken = await getSupabaseAccessToken();
     if (!accessToken) {
@@ -330,6 +379,10 @@ export function AdminPage() {
   useEffect(() => {
     if (authStatus === "loading") return;
     if (authStatus !== "authenticated") {
+      setSession(null);
+      setToken("");
+      setSupport([]);
+      setSelectedUserSupport([]);
       setLoading(false);
       setError(adminText("Sign in with your BTCBOX administrator Supabase identity."));
       return;
@@ -816,27 +869,6 @@ export function AdminPage() {
     } finally { setAccountActionBusy(false); }
   };
 
-  // Staff can open a conversation with any existing customer account, including
-  // accounts that never wrote in, because the backend creates the thread.
-  const sendDirectMessage = async () => {
-    if (!token || !selectedUser || accountActionBusy) return;
-    const uid = selectedUser.uid;
-    const content = directMessage.trim();
-    if (!content) { setError("Enter a message before sending."); return; }
-    if (content.length > 2000) { setError("Keep the message under 2000 characters."); return; }
-    let requestId = "";
-    try { requestId = window.crypto.randomUUID(); }
-    catch { setError("Secure request IDs are unavailable in this browser. No message was sent."); return; }
-    setAccountActionBusy(true); setError(""); setNotice("");
-    try {
-      await adminReplySupport(token, uid, content, requestId);
-      setNotice("Message sent to the customer.");
-      setDirectMessage("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The message could not be sent.");
-    } finally { setAccountActionBusy(false); }
-  };
-
   const manualCredit = async (event: FormEvent<HTMLFormElement>, coin: string) => {
     event.preventDefault();
     if (!token || !selectedUser || manualCreditLocksRef.current[coin]) return;
@@ -1249,13 +1281,8 @@ export function AdminPage() {
   };
 
   const updateSupportDraft = (uid: string, draft: string) => {
+    if (!replyStorageReady || pendingReplies.has(uid) || supportReplyLocksRef.current[uid]) return;
     setSupportReply(current => ({ ...current, [uid]: draft }));
-    // An edited message must not reuse the previous draft's idempotency key.
-    setSupportReplyRequestIds(current => {
-      const next = { ...current };
-      delete next[uid];
-      return next;
-    });
   };
 
   const refreshSupportQueue = async () => {
@@ -1348,30 +1375,56 @@ export function AdminPage() {
   };
 
   const replySupport = async (uid: string) => {
-    if (!token || supportReplyLocksRef.current[uid]) return;
-    const content = (supportReply[uid] || "").trim();
-    if (!content) return;
-    let requestId = supportReplyRequestIds[uid];
-    if (!requestId) {
-      try { requestId = window.crypto.randomUUID(); }
-      catch {
-        setError("Secure support reply request IDs are unavailable in this browser. No reply was sent.");
-        return;
+    if (!token || !replyOwner || !replyStorageReady || busy || supportReplyLocksRef.current[uid]) return;
+    let intent: PendingSupportReply;
+    let replaying = false;
+    try {
+      const saved = loadSupportReplyIntents(window.sessionStorage, replyOwner);
+      const previous = saved.find(row => row.uid === uid);
+      if (previous) {
+        if (supportReplyRetryExpired(previous)) return;
+        intent = previous;
+        replaying = true;
+      } else {
+        const content = (supportReply[uid] || "").trim();
+        if (!content || content.length > 2000) return;
+        intent = { uid, content, requestId: window.crypto.randomUUID(), createdAt: Date.now() };
+        const next = [...saved, intent];
+        // The exact payload must be recoverable before any network write.
+        saveSupportReplyIntents(window.sessionStorage, replyOwner, next);
+        setSupportOutbox({ owner: replyOwner, list: next, fault: false });
       }
-      setSupportReplyRequestIds((current) => ({ ...current, [uid]: requestId }));
+    } catch {
+      setSupportOutbox({ owner: replyOwner, list: [], fault: true });
+      setError("Support reply could not be saved safely. No reply was sent.");
+      return;
     }
+    const { requestId, content } = intent;
+    const finishIntent = () => {
+      try {
+        const saved = loadSupportReplyIntents(window.sessionStorage, replyOwner);
+        const next = saved.filter(row => row.uid !== uid || row.requestId !== requestId);
+        saveSupportReplyIntents(window.sessionStorage, replyOwner, next);
+        setSupportOutbox({ owner: replyOwner, list: next, fault: false });
+        return true;
+      } catch {
+        setSupportOutbox({ owner: replyOwner, list: [], fault: true });
+        return false;
+      }
+    };
     supportReplyLocksRef.current[uid] = true;
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await adminReplySupport(token, uid, content, requestId);
+      const cleared = finishIntent();
       let readReceiptPending = false;
       try { await markAdminSupportRead(token, uid); }
       catch { readReceiptPending = true; }
       setSupportReply((current) => ({ ...current, [uid]: "" }));
-      setSupportReplyRequestIds((current) => { const next = { ...current }; delete next[uid]; return next; });
       const successMessage = [
         result.audit_sync_pending ? "Support reply sent; audit delivery is pending." : "Support reply sent.",
-        readReceiptPending ? " The reply was sent, but the read receipt could not be saved; refresh the conversation." : ""
+        readReceiptPending ? " The reply was sent, but the read receipt could not be saved; refresh the conversation." : "",
+        cleared ? "" : " The reply was sent, but the browser could not clear the saved request."
       ].join("");
       const queueRequestId = ++supportQueueRequestRef.current;
       try {
@@ -1388,7 +1441,13 @@ export function AdminPage() {
         setSupport([]);
         setError(successMessage + " The conversation could not refresh. Reload this tab before replying again.");
       }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Support reply failed."); }
+    } catch (reason) {
+      const rejectedBeforeWrite = !replaying && reason instanceof ApiError &&
+        ((reason.status === 400 && reason.code === "INVALID_SUPPORT_REPLY") ||
+         (reason.status === 404 && reason.code === "SUPPORT_USER_NOT_FOUND"));
+      if (rejectedBeforeWrite && finishIntent()) setError(reason.message);
+      else setError("Support reply is not confirmed. Retry only the original reply.");
+    }
     finally { supportReplyLocksRef.current[uid] = false; setBusy(false); }
   };
 
@@ -1736,8 +1795,8 @@ export function AdminPage() {
           <div className="space-y-2 border-t border-brand-border pt-3">
             <p className="text-sm font-semibold">{adminText("Contact customer")}</p>
             <p className="text-xs text-brand-text-muted">{adminText("Sends a staff message into the customer's support thread. A new thread is created when the customer has never written in.")}</p>
-            <textarea value={directMessage} onChange={event => setDirectMessage(event.target.value)} disabled={accountActionBusy} rows={3} maxLength={2000} placeholder={adminText("Message to the customer")} className="w-full rounded-xl border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text"/>
-            <Button size="sm" disabled={accountActionBusy || !hasPermission("support.reply") || !directMessage.trim()} onClick={() => void sendDirectMessage()}>{adminText("Send message")}</Button>
+            <textarea value={supportReplyText(selectedUser.uid)} readOnly={pendingReplies.has(selectedUser.uid)} onChange={event => updateSupportDraft(selectedUser.uid, event.target.value)} disabled={busy || accountActionBusy || !replyStorageReady} rows={3} maxLength={2000} placeholder={adminText("Message to the customer")} className="w-full rounded-xl border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text"/>
+            <Button size="sm" disabled={busy || accountActionBusy || !replyStorageReady || !supportReplyText(selectedUser.uid).trim() || supportReplyExpired(selectedUser.uid)} onClick={() => void replySupport(selectedUser.uid)}>{adminText(pendingReplies.has(selectedUser.uid) ? "Retry original reply" : "Send message")}</Button>
             {!hasPermission("support.reply") ? <p className="text-xs text-brand-warning">{adminText("Requires the support.reply permission.")}</p> : null}
           </div>
         </>}
@@ -1753,8 +1812,13 @@ export function AdminPage() {
         {profileRelatedLoading ? <p className="text-sm text-brand-text-muted">{adminText("Loading linked records…")}</p> : null}
         {selectedUserSupport.map((message,index) => <div key={asText(message.id) || index} className={message.from === "admin" ? "ml-5 rounded-lg bg-brand-accent/10 p-3" : "mr-5 rounded-lg bg-brand-surface-2 p-3"}><div className="flex items-center justify-between gap-2"><Badge variant={message.from === "admin" ? "outline" : "secondary"}>{message.from === "admin" ? adminText("Administrator") : adminText("Customer")}</Badge><span className="text-[11px] text-brand-text-muted">{formatDate(message.time)}</span></div><p className="mt-2 whitespace-pre-wrap break-words text-sm">{asText(message.content)}</p></div>)}
         {!profileRelatedLoading && selectedUserSupport.length === 0 ? <p className="rounded-lg border border-dashed border-brand-border p-5 text-center text-sm text-brand-text-muted">{adminText("No customer service messages for this user yet.")}</p> : null}
-        <textarea value={supportReply[selectedUser.uid] || ""} onChange={event => { const uid = selectedUser.uid; setSupportReply(current => ({...current,[uid]:event.target.value})); try { setSupportReplyRequestIds(current => ({...current,[uid]:window.crypto.randomUUID()})); } catch { setError("Secure support reply request IDs are unavailable in this browser. No reply was sent."); } }} rows={3} maxLength={2000} disabled={!hasPermission("support.reply")} className="w-full rounded-lg border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text" placeholder={adminText("Reply to this customer")}/>
-        <Button size="sm" disabled={busy || !hasPermission("support.reply") || !supportReply[selectedUser.uid]?.trim()} onClick={() => void replySupport(selectedUser.uid)}>{adminText("Send reply")}</Button>
+        <textarea value={supportReplyText(selectedUser.uid)} onChange={event => updateSupportDraft(selectedUser.uid, event.target.value)}
+          readOnly={pendingReplies.has(selectedUser.uid)} rows={3} maxLength={2000} disabled={busy || !replyStorageReady}
+          className="w-full rounded-lg border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text" placeholder={adminText("Reply to this customer")}/>
+        {pendingReplies.has(selectedUser.uid) ? <p className="text-xs text-brand-warning">{adminText(supportReplyExpired(selectedUser.uid) ? "Saved reply expired. Check the conversation before sending another reply." : "Support reply confirmation pending.")}</p> : null}
+        {supportOutbox.fault ? <p role="status" className="text-xs text-brand-warning">{adminText("Support reply storage is unavailable. Check the conversation before sending.")}</p> : null}
+        <Button size="sm" disabled={busy || !replyStorageReady || !supportReplyText(selectedUser.uid).trim() || supportReplyExpired(selectedUser.uid)}
+          onClick={() => void replySupport(selectedUser.uid)}>{adminText(pendingReplies.has(selectedUser.uid) ? "Retry original reply" : "Send reply")}</Button>
         {!hasPermission("support.reply") ? <p className="text-xs text-brand-warning">{adminText("Requires the support.reply permission.")}</p> : null}
       </CardContent></Card> : null}
       </> : null}
@@ -1801,7 +1865,8 @@ export function AdminPage() {
       {editingPayoutAddress ? <Card><CardHeader><CardTitle>{adminText("Edit bank payout details")}</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 sm:grid-cols-2">{([["account_holder","Account holder"],["bank_name","Bank name"],["account_number","Local account number"],["iban","IBAN"],["country","Country code"],["routing_number","Routing number"],["swift","SWIFT / BIC"],["bank_address","Bank address"],["note","Note"]] as const).map(([key,label])=><label key={key} className="space-y-1 text-sm"><span>{adminText(label)}</span><input value={payoutAddressDraft[key]} disabled={busy||!hasPermission("payout_addresses.manage")} onChange={event=>setPayoutAddressDraft(current=>({...current,[key]:event.target.value}))} className="w-full rounded-lg border border-brand-border bg-brand-surface-2 px-3 py-2 text-sm text-brand-text"/></label>)}</div><label className="block space-y-1 text-sm"><span>{adminText("Reason for change (required)")}</span><textarea value={payoutAddressDraft.reason} onChange={event=>setPayoutAddressDraft(current=>({...current,reason:event.target.value}))} rows={2} maxLength={200} className="w-full rounded-lg border border-brand-border bg-brand-surface-2 p-3 text-sm text-brand-text"/></label><div className="flex gap-2"><Button disabled={busy||!hasPermission("payout_addresses.manage")||!payoutAddressDraft.reason.trim()} onClick={()=>void savePayoutAddress()}>{adminText("Save changes")}</Button><Button variant="outline" disabled={busy} onClick={()=>setEditingPayoutAddress(null)}>{adminText("Cancel")}</Button></div></CardContent></Card>:null}
     </div> : null}
     {!loading && tab === "support" && hasPermission("support.read") ? (
-      <AdminSupportInbox threads={supportThreads} drafts={supportReply} busy={busy} refreshing={supportRefreshing}
+      <AdminSupportInbox threads={supportThreads} drafts={supportReply} pendingReplies={pendingReplies}
+        storageReady={replyStorageReady} storageFault={supportOutbox.fault} busy={busy} refreshing={supportRefreshing}
         canReply={hasPermission("support.reply")} onRefresh={() => void refreshSupportQueue()}
         onDraft={updateSupportDraft} onSend={uid => void replySupport(uid)} onRead={uid => void markSupportThreadRead(uid)}
         onProfile={hasPermission("users.read") ? (uid => { setSearchInput(uid); setPendingSupportProfileUid(uid); setTab("users"); }) : undefined} />
