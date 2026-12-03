@@ -18,10 +18,9 @@ import { expect, test, type Page } from "@playwright/test";
  */
 const SURFACE_2 = "rgb(18, 22, 28)"; // --color-brand-surface-2 #12161C
 const TEXT = "rgb(255, 255, 255)"; // --color-brand-text #FFFFFF
-const TEXT_MUTED = "rgb(166, 176, 189)"; // --color-brand-text-muted #A6B0BD
 const ACCENT = "rgb(14, 203, 129)"; // --color-brand-accent #0ECB81
 
-async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
+async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolean; maxLeverage?: number; holdingSide?: "long" | "short"; requests?: Array<Record<string, unknown>>; lostOrderResponse?: boolean; denyFirstRetry?: boolean; actions?: "cancel-timeout" | "close-success" | "close-rejected" | "close-still-open" } = {}) {
   const acceptedOrders = new Set<unknown>();
   let cancelled = false;
   let closeAccepted = false;
@@ -47,8 +46,9 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
     }
     if (pathname === "/api/perpetual/markets") {
       return json({ ok: true, markets: [{
-        symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: 100,
+        symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: options.maxLeverage ?? 100,
         price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", funding_interval_sec: 28800,
+        market_quantity_step: "0.0003", market_min_quantity: "0.0003", taker_fee_rate: "0.001",
         funding_rate_cap: 0.0075, mark_price: "65000", index_price: "65000", min_notional: "5",
       }] });
     }
@@ -74,7 +74,7 @@ async function mockEmptyPerpetualWorkspace(page: Page, options: { guest?: boolea
       return json({ ok: true, order_id: "synthetic-close", status: "filled" });
     }
     if (pathname === "/api/perpetual/positions")
-      return json({ ok: true, positions: options.actions?.startsWith("close-") && !(closeAccepted && options.actions === "close-success") ? [openPosition] : [] });
+      return json({ ok: true, positions: options.holdingSide ? [{ ...openPosition, side: options.holdingSide }] : options.actions?.startsWith("close-") && !(closeAccepted && options.actions === "close-success") ? [openPosition] : [] });
     if (pathname === "/api/perpetual/orders")
       return json({ ok: true,
         open: options.actions === "cancel-timeout" && !cancelled ? [openOrder] : [],
@@ -167,7 +167,10 @@ test("perpetual form controls and empty states keep their primitive styles", asy
   expect(block.iconColor).toBe(ACCENT);
   expect(block.titleColor).toBe(TEXT);
   expect(block.titleSize).toBe("14px");
-  expect(block.hintColor).toBe(TEXT_MUTED);
+  expect(block.hintColor).toBe("");
+  await expect(empty.getByText("No open orders", { exact: true })).toBeVisible();
+  await expect(desktopTerminal.getByText("Open orders will appear here once submitted and before they fill.")).toHaveCount(0);
+  await expect(page.getByTestId("perp-position-risk")).toHaveCount(0);
 });
 
 
@@ -202,9 +205,198 @@ test("trade interaction QA perpetual guests can view reference data without seei
   expect(writes).toEqual([]);
 });
 
+test("trade interaction QA perpetual low-priced depth preserves neighboring levels", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/markets", route => route.fulfill({ json: { ok: true, markets: [{
+    symbol: "ADAUSDT", base_asset: "ADA", quote_asset: "USDT", status: "trading", max_leverage: 50,
+    price_tick: "0.0001", quantity_step: "1", min_quantity: "1", funding_interval_sec: 28800,
+    funding_rate_cap: 0.0075, mark_price: "0.1400", index_price: "0.1400",
+  }] } }));
+  await page.route("**/api/depth**", route => route.fulfill({ json: {
+    ok: true, source: "layout-fixture", snapshotTs: Math.floor(Date.now() / 1000),
+    asks: [["0.1401", "10"], ["0.1402", "20"]], bids: [["0.1399", "11"], ["0.1398", "21"]],
+  } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const book = page.getByRole("region", { name: "Reference depth" }).filter({ visible: true });
+    await expect(book.getByRole("button", { name: "Sell 0.1401", exact: true })).toBeVisible();
+    await expect(book.getByRole("button", { name: "Sell 0.1402", exact: true })).toBeVisible();
+    await expect(book.getByRole("button", { name: "Buy 0.1399", exact: true })).toBeVisible();
+  }
+});
+
+test("trade interaction QA perpetual risk belongs to its holding on both layouts", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/positions", (route) => route.fulfill({ json: {
+    ok: true, positions: [
+      { position_id: "test-long", symbol: "BTCUSDT", side: "long", quantity: "0.001", entry_price: "64000", mark_price: "65000", liquidation_price: "60000", isolated_margin: "6.5", unrealized_pnl: "1", realized_pnl: "0", leverage: 10 },
+      { position_id: "test-short", symbol: "ETHUSDT", side: "short", quantity: "0.1", entry_price: "2000", mark_price: "2200", liquidation_price: "2100", isolated_margin: "20", realized_pnl: "0" },
+      { position_id: "test-long-crossed", symbol: "ADAUSDT", side: "long", quantity: "50", entry_price: "1", mark_price: "0.89", liquidation_price: "0.90", isolated_margin: "5", realized_pnl: "0", leverage: 0 },
+      { position_id: "test-missing", symbol: "SOLUSDT", side: "short", quantity: "1", entry_price: "100", mark_price: null, liquidation_price: null, isolated_margin: "20", realized_pnl: "0", leverage: -1 },
+    ],
+  } }));
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (new URL(r.url()).pathname.startsWith("/api/perpetual/") && r.method() !== "GET") writes.push(r.method());
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  await page.getByTestId("perp-mobile-leverage").click();
+  const picker = page.getByRole("dialog", { name: "Leverage", exact: true });
+  await picker.getByRole("button", { name: "20×", exact: true }).click();
+  await picker.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await expect(page.getByTestId("perp-mobile-leverage")).toHaveText("20×");
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const positions = page.getByRole("tab", { name: /^Positions/ }).filter({ visible: true });
+    await positions.click();
+    const risks = page.getByTestId("perp-position-risk").filter({ visible: true });
+    await expect(risks).toHaveCount(4);
+    await expect(page.getByTestId("perp-position-leverage").filter({ visible: true })).toHaveText(["10×"]);
+    const fields = page.getByTestId("perp-position-fields").filter({ visible: true }).first();
+    const boxes = await fields.locator(":scope > div").evaluateAll((cells) => cells.map((cell) => {
+      const box = cell.getBoundingClientRect();
+      const value = cell.lastElementChild!.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, valueY: value.y };
+    }));
+    expect(boxes).toHaveLength(5);
+    if (width < 1280) {
+      expect(boxes.slice(0, 3).map((box) => box.y)).toEqual(Array(3).fill(boxes[0].y));
+      expect(boxes.slice(0, 3).map((box) => box.valueY)).toEqual(Array(3).fill(boxes[0].valueY));
+      expect(boxes[3].y).toBeGreaterThan(boxes[0].y);
+      expect(boxes[4].y).toBe(boxes[3].y);
+      expect(boxes[4].width).toBeCloseTo(boxes[3].width, 1);
+      const riskCells = await risks.first().locator(":scope > div").evaluateAll((cells) =>
+        cells.map((cell) => cell.getBoundingClientRect().x));
+      expect(riskCells).toEqual(boxes.slice(3).map((box) => box.x));
+    } else {
+      expect(boxes.map((box) => box.y)).toEqual(Array(5).fill(boxes[0].y));
+    }
+    await expect(risks.nth(0)).toContainText("7.69%");
+    await expect(risks.nth(1).getByText("0%", { exact: true })).toBeVisible();
+    await expect(risks.nth(2).getByText("0%", { exact: true })).toBeVisible();
+    await expect(risks.nth(3)).toContainText("—");
+    await expect(page.getByText("Margin ratio", { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("tab", { name: /^Open orders/ }).filter({ visible: true }).click();
+    await expect(risks).toHaveCount(0);
+  }
+  expect(writes).toEqual([]);
+});
+
+test("trade interaction QA perpetual chart dock snaps by touch without resetting the form", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile-chromium", "Exercise a real touch gesture in mobile Chromium.");
+  await mockEmptyPerpetualWorkspace(page, { actions: "close-still-open" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const form = page.getByTestId("perp-mobile-workspace").locator("form");
+  const price = form.getByRole("textbox", { name: "Price", exact: true });
+  await price.fill("65001");
+  await price.blur();
+  const dock = page.locator(".trade-drawer-root--perpetual");
+  const panel = dock.locator(".trade-drawer-panel");
+  const toggle = dock.locator(".trade-drawer-handle");
+  const client = await page.context().newCDPSession(page);
+  const swipe = async (delta: number) => {
+    const box = (await toggle.boundingBox())!;
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + box.height / 2);
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const progress of [.25, .5, .75, 1]) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: Math.round(y + delta * progress) }] });
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await swipe(-165);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(194);
+  // At the bottom of the page the last holding action must scroll clear of the dock.
+  const close = page.getByTestId("perp-position-close").filter({ visible: true });
+  await expect(close).toBeVisible();
+  await close.evaluate((button) => { const main = button.closest("main"); if (main) main.scrollTop = main.scrollHeight; });
+  const [last, chart] = await Promise.all([close.boundingBox(), panel.boundingBox()]);
+  expect(last!.y + last!.height).toBeLessThan(chart!.y);
+  await swipe(165);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => Math.round((await panel.boundingBox())!.height)).toBe(44);
+  await expect(price).toHaveValue("65001");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dock).toBeHidden();
+  await expect(page.getByTestId("perp-desktop-terminal").getByRole("region", { name: "Chart", exact: true })).toBeVisible();
+});
+
+test("trade interaction QA perpetual phone market-close and holdings stay above the chart dock", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page, { holdingSide: "long" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("group", { name: "Position intent" }).getByRole("button", { name: "Close position" }).click();
+  await work.getByRole("combobox", { name: "Order type" }).selectOption("market");
+  await expect(work.getByRole("textbox", { name: "Price", exact: true })).toHaveCount(0);
+  await expect(work.getByRole("textbox", { name: "Quantity", exact: true })).toBeVisible();
+  await expect(work.getByRole("textbox", { name: "Initial margin", exact: true })).toHaveCount(0);
+  await expect(work.getByText("Open margin", { exact: true })).toHaveCount(0);
+  await expect(work.getByText("Available", { exact: true })).toHaveCount(0);
+  await expect(work.getByRole("button", { name: "Cross", exact: true })).toHaveCount(0);
+  await expect(work.getByTestId("perp-held-long")).toHaveText("0.001 BTC");
+  await expect(work.getByTestId("perp-held-short")).toHaveText("0 BTC");
+  const longs = work.getByRole("button", { name: "Close long", exact: true });
+  const shorts = work.getByRole("button", { name: "Close short", exact: true });
+  await expect(longs).toBeVisible();
+  await expect(shorts).toBeVisible();
+  const qty = work.getByRole("textbox", { name: "Quantity", exact: true });
+  await qty.fill("0.002");
+  await expect(longs).toBeDisabled();
+  await qty.fill("0.001");
+  await expect(longs).toBeEnabled();
+  await expect(shorts).toBeDisabled();
+  const dock = page.locator(".trade-drawer-root--perpetual");
+  await dock.getByRole("button", { name: "Expand chart" }).click();
+  await expect(dock.getByRole("button", { name: "Collapse chart" })).toBeVisible();
+  await expect.poll(async () => Math.round((await dock.locator(".trade-drawer-panel").boundingBox())!.height)).toBe(194);
+  const tabs = page.getByRole("tablist", { name: "Orders and history", exact: true }).filter({ visible: true });
+  const [long, short, panel, tabStrip, main] = await Promise.all([
+    longs.boundingBox(), shorts.boundingBox(), dock.boundingBox(), tabs.boundingBox(), page.locator("main").boundingBox(),
+  ]);
+  expect(Math.abs(main!.y + main!.height - panel!.y)).toBeLessThanOrEqual(1);
+  expect(tabStrip!.y + tabStrip!.height).toBeLessThanOrEqual(panel!.y);
+  expect(long!.width).toBeGreaterThan(140);
+  expect(short!.width).toBe(long!.width);
+  expect(long!.y + long!.height).toBeLessThan(short!.y);
+  expect(short!.y + short!.height).toBeLessThan(panel!.y);
+  for (const button of [longs, shorts]) {
+    expect(await button.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+  }
+});
+
+test("trade interaction QA perpetual close treats unread holdings as unavailable", async ({ page }) => {
+  await mockEmptyPerpetualWorkspace(page);
+  await page.route("**/api/perpetual/positions", r => r.fulfill({ status: 503, json: { ok: false, code: "PERPETUAL_READ_UNAVAILABLE" } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("group", { name: "Position intent" }).getByRole("button", { name: "Close position" }).click();
+  await work.getByRole("textbox", { name: "Quantity", exact: true }).fill("0.001");
+  await expect(page.getByText("Unable to load positions. Refresh to try again.").filter({ visible: true })).toBeVisible();
+  await expect(work.getByTestId("perp-held-long")).toHaveText("—");
+  await expect(work.getByTestId("perp-held-short")).toHaveText("—");
+  await expect(work.getByRole("button", { name: "Close long", exact: true })).toBeDisabled();
+  await expect(work.getByRole("button", { name: "Close short", exact: true })).toBeDisabled();
+});
+
 test("trade interaction QA perpetual mobile sends the side on the chosen button", async ({ page }) => {
   const requests: Array<Record<string, unknown>> = [];
-  await mockEmptyPerpetualWorkspace(page, { requests });
+  await mockEmptyPerpetualWorkspace(page, { requests, holdingSide: "short" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/contract");
   const form = page.getByTestId("perp-mobile-workspace").locator("form");
@@ -220,7 +412,7 @@ test("trade interaction QA perpetual mobile sends the side on the chosen button"
   await qty.fill("0.001");
   await form.getByRole("button", { name: "Close short", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
-  expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", reduce_only: true, close_position: true });
+  expect(requests[1]).toMatchObject({ side: "buy", symbol: "BTCUSDT", quantity: "0.001", reduce_only: true, close_position: false });
 });
 
 test("trade interaction QA perpetual cancellation times out, then retry retains the request across refresh", async ({ page }) => {
@@ -290,3 +482,134 @@ for (const denyFirstRetry of [false, true]) {
     await expect(pending).toHaveCount(0);
   });
 }
+
+test("perpetual phone market opens size once, honor fees and lot steps, and send the chosen side", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  const type = work.getByRole("combobox", { name: "Order type" });
+  const qty = work.getByRole("textbox", { name: "Quantity", exact: true });
+  await qty.fill("0.2");
+  await type.selectOption("market");
+  const margin = work.getByRole("textbox", { name: "Initial margin", exact: true });
+  const slider = work.getByRole("slider", { name: "Margin allocation" });
+  const derived = work.getByTestId("perp-market-quantity");
+  const long = work.getByRole("button", { name: "Open long", exact: true });
+  const short = work.getByRole("button", { name: "Open short", exact: true });
+  await expect(qty).toHaveCount(0);
+  await expect(margin).toHaveValue("");
+  await expect(derived).toHaveText("—");
+  await expect(work.getByText("Openable", { exact: true })).toHaveCount(0);
+  await expect(slider).toBeEnabled();
+  const leverage = work.getByTestId("perp-mobile-leverage");
+  const picker = page.getByRole("dialog", { name: "Leverage", exact: true });
+  await leverage.click();
+  await picker.getByRole("button", { name: "10×", exact: true }).click();
+  await picker.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await slider.press("End");
+  await expect(slider).toHaveValue("100");
+  await expect(margin).toHaveValue("4950.49");
+  await slider.press("Home");
+  await expect(margin).toHaveValue("");
+  await margin.fill("0.01");
+  await long.click();
+  await expect(work.getByRole("alert")).toHaveText("Quantity is below the market minimum.");
+  await margin.fill("9999");
+  await long.click();
+  await expect(work.getByRole("alert")).toHaveText("Insufficient available USDT balance.");
+  await margin.fill("100");
+  await margin.press("Enter");
+  expect(requests).toHaveLength(0);
+  await expect(derived).toHaveText("0.0153 BTC");
+  await leverage.click();
+  await picker.getByRole("button", { name: "20×", exact: true }).click();
+  await expect(derived).toHaveText("0.0153 BTC");
+  await picker.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(leverage).toHaveText("10×");
+  await expect(leverage).toBeFocused();
+  await leverage.click();
+  await expect(picker.getByRole("slider")).toHaveValue("10");
+  await picker.getByRole("button", { name: "20×", exact: true }).click();
+  await picker.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(leverage).toHaveText("20×");
+  await expect(derived).toHaveText("0.0306 BTC");
+  await expect.poll(async () => (await long.boundingBox())!.y + (await long.boundingBox())!.height)
+    .toBeLessThan((await short.boundingBox())!.y);
+  await long.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(margin).toHaveValue("");
+  await expect(slider).toBeEnabled();
+  await margin.fill("50");
+  await short.click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests).toMatchObject([
+    { type: "market", side: "buy", quantity: "0.0306", leverage: 20, reduce_only: false, close_position: false },
+    { type: "market", side: "sell", quantity: "0.0153", leverage: 20, reduce_only: false, close_position: false },
+  ]);
+  expect(requests.every((order) => !("price" in order))).toBe(true);
+});
+
+test("perpetual phone amount-based partial close never sends the close-all flag", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests, holdingSide: "long" });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("group", { name: "Position intent" }).getByRole("button", { name: "Close position" }).click();
+  await work.getByRole("combobox", { name: "Order type" }).selectOption("market");
+  await work.getByRole("textbox", { name: "Quantity", exact: true }).fill("0.0004");
+  await expect(work.getByRole("button", { name: "Close short", exact: true })).toBeDisabled();
+  await work.getByRole("button", { name: "Close long", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({
+    type: "market", side: "sell", quantity: "0.0004", reduce_only: true, close_position: false,
+  });
+});
+
+test("perpetual phone market open doesn't size or send against an index-only market", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { requests });
+  await page.route("**/api/perpetual/markets", route => route.fulfill({ json: { ok: true, markets: [{
+    symbol: "BTCUSDT", base_asset: "BTC", quote_asset: "USDT", status: "trading", max_leverage: 100,
+    price_tick: "0.01", quantity_step: "0.000001", min_quantity: "0.000001", market_quantity_step: "0.0003",
+    market_min_quantity: "0.0003", taker_fee_rate: "0.001", funding_interval_sec: 28800,
+    mark_price: null, index_price: "65000", mark_price_status: "bootstrap", min_notional: "5",
+  }] } }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  const work = page.getByTestId("perp-mobile-workspace");
+  await work.getByRole("combobox", { name: "Order type" }).selectOption("market");
+  await work.getByRole("textbox", { name: "Initial margin", exact: true }).fill("100");
+  await expect(work.getByTestId("perp-market-quantity")).toHaveText("—");
+  await work.getByRole("button", { name: "Open long", exact: true }).click();
+  await expect(work.getByRole("alert")).toHaveText("Live perpetual market data is unavailable. No order was sent.");
+  expect(requests).toHaveLength(0);
+});
+
+test("perpetual phone leverage drawer is limited to the market and closes on desktop", async ({ page }) => {
+  const requests: Array<Record<string, unknown>> = [];
+  await mockEmptyPerpetualWorkspace(page, { maxLeverage: 12, requests });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/contract");
+  const mobile = page.getByTestId("perp-mobile-workspace");
+  const trigger = mobile.getByTestId("perp-mobile-leverage");
+  const dialog = page.getByRole("dialog", { name: "Leverage", exact: true });
+  await trigger.click();
+  const range = dialog.getByRole("slider", { name: "Leverage", exact: true });
+  await expect(range).toHaveAttribute("max", "12");
+  await expect(dialog.getByRole("button", { name: "20×", exact: true })).toHaveCount(0);
+  await range.press("End");
+  await expect(dialog.getByTestId("perp-leverage-draft")).toHaveText("12×");
+  await dialog.getByRole("button", { name: "Apply leverage", exact: true }).click();
+  await expect(trigger).toHaveText("12×");
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("perp-desktop-terminal")).toBeVisible();
+  await expect(mobile).toBeHidden();
+  expect(requests).toHaveLength(0);
+});

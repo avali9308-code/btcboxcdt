@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AreaSeries, CandlestickSeries, ColorType, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { ChevronDown, ChevronUp, Maximize2, TrendingUp } from "lucide-react";
 import { useI18n } from "../../lib/i18n";
@@ -28,10 +28,11 @@ const EXPANDED_DVH = 50;
 const MAX_DVH = 75;
 
 /** Resolve dvh-based heights to px against the current viewport. */
-function snapHeights(): { collapsed: number; expanded: number; max: number } {
+function snapHeights(): { collapsed: number; expanded: number; max: number; phone: boolean } {
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   return {
     collapsed: HEADER_H,
+    phone: typeof window !== "undefined" && window.innerWidth < 768,
     expanded: Math.round((vh * EXPANDED_DVH) / 100),
     max: Math.round((vh * MAX_DVH) / 100),
   };
@@ -43,8 +44,9 @@ function snapHeights(): { collapsed: number; expanded: number; max: number } {
  * handle can be dragged between the two; tapping the collapsed bar expands it.
  * Candlesticks are rendered with lightweight-charts v5 from the BTCBOX candle API.
  */
-export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean }) {
+export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", open, onOpenChange, inline = false, inFlow = false }: { symbol?: string; marketType?: "spot" | "perpetual"; open?: boolean; onOpenChange?: (open: boolean) => void; inline?: boolean; inFlow?: boolean }) {
   const { t } = useI18n();
+  const dockBodyId = useId();
   const [snap, setSnap] = useState<Snap>("collapsed");
   const [timeframe, setTimeframe] = useState<TimeframeKey>("Line");
   const [dragHeight, setDragHeight] = useState<number | null>(null);
@@ -75,7 +77,11 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
   }, [inline]);
   const chartVisible = inline ? open === true : snap === "expanded";
   const collapsed = snap === "collapsed" && dragHeight === null;
-  const renderedHeight = dragHeight ?? heights[snap];
+  const isPerpDock = !inline && marketType === "perpetual";
+  const expandedDockHeight = Math.max(160, Math.round(heights.expanded * (heights.phone ? 0.46 : 0.68)));
+  const settledDockHeight = snap === "expanded" ? expandedDockHeight : HEADER_H;
+  const renderedHeight = dragHeight ?? (isPerpDock ? settledDockHeight : heights[snap]);
+  const dockGesture = useRef<{ id: number; startY: number; moved: boolean } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -232,14 +238,9 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
     return next;
   });
 
-  const chartBody = (visible: boolean) => (
-    <div className="relative min-h-0 flex-1">
+  const chartBody = (visible: boolean, id?: string) => (
+    <div id={id} aria-hidden={!visible} className="relative min-h-0 flex-1">
       <div ref={containerRef} className="absolute inset-0" />
-      {visible && marketType === "perpetual" && candles.length > 0 ? (
-        <div className="pointer-events-none absolute left-2 top-1 z-10 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-brand-text-muted">
-          {t("Source")}: {candles[candles.length - 1].source || "—"} · {new Date(candles[candles.length - 1].time).toLocaleTimeString()}
-        </div>
-      ) : null}
       {visible && (chartLoading ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-brand-text-muted" role="status">{t("Loading…")}</div>
       ) : chartError ? (
@@ -265,6 +266,70 @@ export function ChartDrawer({ symbol = "BTC/USDT", marketType = "perpetual", ope
       {chartBody(chartVisible)}
     </section>
   );
+
+  if (isPerpDock) {
+    const expanded = snap === "expanded";
+    const clampDockHeight = (y: number, startY: number) => Math.max(HEADER_H, Math.min(expandedDockHeight, settledDockHeight + startY - y));
+    return (
+      <div className={cn("trade-drawer-root trade-drawer-root--perpetual", inFlow && "!static", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>
+        <div className="trade-drawer-panel !rounded-none !border-brand-border !bg-brand-bg" style={{ height: renderedHeight }}>
+          <button type="button" className="trade-drawer-handle relative flex h-11 w-full shrink-0 select-none items-center justify-between px-4 pt-1 text-left text-xs text-brand-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand-accent"
+            aria-label={t(expanded ? "Collapse chart" : "Expand chart")} aria-expanded={expanded} aria-controls={dockBodyId}
+            onPointerDown={(event) => {
+              if (!event.isPrimary || event.button !== 0) return;
+              dockGesture.current = { id: event.pointerId, startY: event.clientY, moved: false };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              const gesture = dockGesture.current;
+              if (!gesture || event.pointerId !== gesture.id || Math.abs(gesture.startY - event.clientY) < 6 && !gesture.moved) return;
+              gesture.moved = true;
+              setIsDragging(true);
+              setDragHeight(clampDockHeight(event.clientY, gesture.startY));
+            }}
+            onPointerUp={(event) => {
+              const gesture = dockGesture.current;
+              if (!gesture || event.pointerId !== gesture.id) return;
+              dockGesture.current = null;
+              if (gesture.moved) {
+                const nextOpen = clampDockHeight(event.clientY, gesture.startY) >= (HEADER_H + expandedDockHeight) / 2;
+                setSnap(nextOpen ? "expanded" : "collapsed");
+                onOpenChange?.(nextOpen);
+              } else {
+                toggleCollapse();
+              }
+              setDragHeight(null);
+              setIsDragging(false);
+            }}
+            onLostPointerCapture={() => {
+              if (!dockGesture.current) return;
+              dockGesture.current = null;
+              setDragHeight(null);
+              setIsDragging(false);
+            }}
+            onClick={(event) => {
+              // Pointer gestures settle on pointer-up; native keyboard/AT clicks still toggle.
+              if (event.detail === 0 && !(event.nativeEvent as PointerEvent).pointerType) toggleCollapse();
+            }}>
+            <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1.5 h-0.5 w-8 -translate-x-1/2 rounded-full bg-brand-text-disabled" />
+            <span className="truncate">{pairSymbol} · {t("Chart")}</span>
+            {expanded ? <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-text-muted" /> : <ChevronUp aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-text-muted" />}
+          </button>
+          {expanded ? (
+            <div className="flex min-h-7 shrink-0 items-center gap-2 border-b border-brand-border/50 px-4" role="group" aria-label={t("Chart")}>
+              {TIMEFRAMES.map((tf) => (
+                <button key={tf.key} type="button" aria-pressed={timeframe === tf.key} onClick={() => setTimeframe(tf.key)}
+                  className={cn("min-h-7 shrink-0 px-1.5 text-[11px]", timeframe === tf.key ? "font-semibold text-brand-accent" : "text-brand-text-muted")}>
+                  {tf.key === "Line" ? t("Line") : tf.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {chartBody(expanded, dockBodyId)}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cn("trade-drawer-root", marketType === "perpetual" ? "trade-drawer-root--perpetual" : "trade-drawer-root--spot", isDragging && "is-dragging")} role="region" aria-label={t("Price chart")}>

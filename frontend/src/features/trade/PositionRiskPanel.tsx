@@ -67,7 +67,9 @@ function buildRow(input: RiskInput): RiskRow {
   const notional = quantity !== null && mark !== null ? Math.abs(quantity) * mark : null;
 
   const distanceToLiquidationPct =
-    mark !== null && liq !== null && mark > 0 ? (Math.abs(mark - liq) / mark) * 100 : null;
+    mark !== null && mark > 0 && liq !== null && liq > 0
+      ? Math.max(0, ((input.side === "long" ? mark - liq : liq - mark) / mark) * 100)
+      : null;
 
   const marginRatioPct = margin !== null && notional !== null && notional > 0 ? (margin / notional) * 100 : null;
 
@@ -86,6 +88,12 @@ function buildRow(input: RiskInput): RiskRow {
     riskScore === null ? "unknown" : riskScore >= 75 ? "danger" : riskScore >= 40 ? "warn" : "safe";
 
   return { input, markPrice: mark, liquidationPrice: liq, distanceToLiquidationPct, marginRatioPct, pnlPct, riskScore, tone };
+}
+
+/** Read-only metrics shown with each perpetual holding, without the standalone gauge. */
+export function positionRiskMetrics(input: RiskInput) {
+  const { distanceToLiquidationPct } = buildRow(input);
+  return { distanceToLiquidationPct };
 }
 
 const TONE_BAR: Record<RiskRow["tone"], string> = {

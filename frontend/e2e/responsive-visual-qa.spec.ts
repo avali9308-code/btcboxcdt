@@ -496,7 +496,8 @@ async function assertPageAtWidth(
     expect(entryBox).not.toBeNull();
     expect(bookBox).not.toBeNull();
     const entryShare = entryBox!.width / (entryBox!.width + bookBox!.width);
-    expect(Math.abs(entryShare - 0.5), "Perpetual responsive columns must be balanced at approximately 50:50.").toBeLessThanOrEqual(0.015);
+    expect(entryShare, "Give the order form slightly more width without squeezing the depth.").toBeGreaterThanOrEqual(0.53);
+    expect(entryShare).toBeLessThanOrEqual(0.56);
     expect(Math.abs(entryBox!.y - bookBox!.y), "Perpetual entry and depth must stay on the same row.").toBeLessThanOrEqual(8);
     expect(Math.abs((entryBox!.y + entryBox!.height) - (bookBox!.y + bookBox!.height)), "Perpetual entry and depth columns must finish at the same bottom edge.").toBeLessThanOrEqual(2);
     if (width >= 600) {
@@ -504,7 +505,7 @@ async function assertPageAtWidth(
       expect(workspaceBox, "Perpetual tablet workspace must have a layout box.").not.toBeNull();
       expect(workspaceBox!.width, "Perpetual tablet must use available page width, not a 430px phone container.").toBeGreaterThan(width * 0.85);
     }
-    await expect(workspace.getByTestId("perp-leverage-pills")).toBeVisible();
+    await expect(workspace.getByTestId("perp-mobile-leverage")).toBeVisible();
     const chartDrawer = page.locator(".trade-drawer-root");
     await expect(chartDrawer, "Perpetual chart drawer must remain available below 1024px.").toBeVisible();
     if (width >= 600) {
@@ -923,7 +924,7 @@ test("perpetual mobile depth remains six levels without changing the compact wor
   const bids = workspace.locator('[data-side="bid"]');
   await expect(asks).toHaveCount(6);
   await expect(bids).toHaveCount(6);
-  await expect(workspace.locator('[data-testid="perp-leverage-pills"]')).toBeVisible();
+  await expect(workspace.locator('[data-testid="perp-mobile-leverage"]')).toBeVisible();
   const [entryBox, bookBox] = await Promise.all([
     workspace.locator(":scope > div").first().boundingBox(),
     workspace.locator(":scope > div").nth(1).boundingBox(),
@@ -932,6 +933,17 @@ test("perpetual mobile depth remains six levels without changing the compact wor
   expect(bookBox).not.toBeNull();
   expect(Math.abs(entryBox!.y - bookBox!.y)).toBeLessThanOrEqual(8);
   expect(Math.abs((entryBox!.y + entryBox!.height) - (bookBox!.y + bookBox!.height))).toBeLessThanOrEqual(2);
+  // The formerly decorative mode button now switches depth views; precision changes only display.
+  await workspace.getByRole("button", { name: "Bids only" }).click();
+  await expect(asks).toHaveCount(0);
+  await expect(bids).toHaveCount(6);
+  await workspace.getByRole("button", { name: "Asks only" }).click();
+  await expect(asks).toHaveCount(6);
+  await expect(bids).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Both sides" }).click();
+  await expect(bids).toHaveCount(6);
+  await workspace.getByRole("combobox", { name: "Order book precision" }).selectOption("1");
+  await expect(asks.first()).toHaveAttribute("aria-label", /^Sell 65,00[1-8]$/);
   // No submit action is invoked; mobile order-entry markup and geometry stay untouched.
 });
 
