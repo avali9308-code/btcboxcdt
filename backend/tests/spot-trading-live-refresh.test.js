@@ -138,7 +138,7 @@ test('sign-in and registration pages expose email, Google and wallet auth', () =
   assert.ok(authPage.includes('completePasswordRecovery'));
 });
 
-const withdrawStart = pages.indexOf('export function WithdrawPage()');
+const withdrawStart = pages.indexOf('export function WithdrawPage(');
 const withdrawEnd = pages.indexOf('export function ', withdrawStart + 30);
 const withdrawPage = pages.slice(withdrawStart, withdrawEnd > withdrawStart ? withdrawEnd : undefined);
 
@@ -244,7 +244,7 @@ test('active account and order pages clear stale snapshots before reload and aft
 });
 
 test('withdrawal, KYC and support views clear stale private records before account refresh', () => {
-  const withdrawStart = pages.indexOf('export function WithdrawPage()');
+  const withdrawStart = pages.indexOf('export function WithdrawPage(');
   const withdrawEnd = pages.indexOf('export function ', withdrawStart + 25);
   const withdraw = pages.slice(withdrawStart, withdrawEnd > withdrawStart ? withdrawEnd : undefined);
   const withdrawLoad = withdraw.slice(withdraw.indexOf('const controller=new AbortController()'));

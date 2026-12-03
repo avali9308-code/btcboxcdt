@@ -19,7 +19,8 @@ const ENTRIES = [
 export function TrustCenterPage() {
   const { t } = useI18n();
   const { state } = useLocation();
-  const backTo = (state as {from?:string}|null)?.from === "/support" ? "/support" : "/me";
+  const from = (state as {from?:string}|null)?.from;
+ const backTo = from === "/support/help" || from === "/support" ? from : "/me";
   return (
     <TrustPage
       title="Trust centre"

@@ -53,9 +53,8 @@ export function SupportFaq() {
   const label = (entry: SupportFaqEntry, value: string) => DEFAULT_FAQ_IDS.has(entry.id) ? t(value) : value;
 
   return (
-    <section aria-labelledby="support-faq-heading">
-      <h2 id="support-faq-heading" className="border-b border-brand-border px-1 pb-2 text-sm font-semibold text-brand-text">{t("Frequently asked questions")}</h2>
-      <div className="divide-y divide-brand-border/60">
+    <section aria-label={t("Frequently asked questions")}>
+      <div className="divide-y divide-brand-border/60 border-t border-brand-border">
         {loading ? <p className="px-1 py-3 text-sm text-brand-text-muted" role="status">{t("Loading help articles…")}</p>
         : failed ? <div className="px-1 py-3"><p className="text-sm text-brand-text-muted" role="alert">{t("Help articles could not be loaded.")}</p><Button type="button" size="sm" variant="outline" className="mt-3" onClick={() => setReload((n) => n + 1)}><RefreshCw className="mr-2 h-4 w-4" />{t("Try again")}</Button></div>
         : entries.length === 0 ? <p className="px-1 py-3 text-sm text-brand-text-muted">{t("No help articles yet.")}</p>

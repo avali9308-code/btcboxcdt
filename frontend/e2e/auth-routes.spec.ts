@@ -1841,7 +1841,7 @@ test("My account stays usable while scrolling and names the verified sign-in met
   await expect(main.getByText(/\*\*\*/)).toHaveCount(0);
   await expect(main.getByLabel("Unread support replies")).toHaveText("2");
   await expect(main.getByRole("link", { name: /Linked sign-in methods Google/ })).toBeVisible();
-  const nextSteps = await main.locator('a[href="/orders"],a[href="/withdraw#withdrawal-history"],a[href="/support"],a[href="/kyc"]').allTextContents();
+  const nextSteps = await main.locator('a[href="/orders"],a[href="/withdraw/history"],a[href="/support"],a[href="/kyc"]').allTextContents();
   expect(nextSteps.slice(0, 4)).toEqual(["Orders", "Withdrawal history", "Support2", "VerificationRejected"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 320 : 1280);
   const signOut = main.getByRole("button", { name: "Sign out", exact: true });
@@ -1899,7 +1899,11 @@ test("My account leads to distinct support, FAQ, and platform information @routi
   await page.getByRole("main").getByRole("link", { name: "Support", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Customer support", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in to contact support" })).toHaveAttribute("href", "/login");
-  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Frequently asked questions", exact: true }).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to contact support" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "BTCBOX Help Center", exact: true })).toHaveCount(0);
   const question = page.getByRole("button", { name: "Synthetic help topic", exact: true });
   const answer = page.getByText("Synthetic answer about finding history", { exact: true });
@@ -1913,6 +1917,8 @@ test("My account leads to distinct support, FAQ, and platform information @routi
     await expect(page.locator(`a[href="${href}"]`).filter({ visible: true })).toHaveCount(1);
   }
   await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await page.getByRole("link", {name:"Back",exact:true}).click();
   await expect(page).toHaveURL(/\/support$/);
   expect(writes).toEqual([]);
 });
@@ -1923,12 +1929,17 @@ test("signed-in support keeps the conversation separate from unavailable public 
   await page.route("**/api/support/messages", route => route.fulfill({ json: { ok: true, messages: [{
     id: "not-a-real-message", from: "admin", content: "Synthetic support reply", time: "2026-11-03T00:00:00Z",
   }] } }));
-  await page.route("**/api/support/faq", route => route.fulfill({ status: 503, json: { ok: false } }));
+  let helpReads = 0;
+  await page.route("**/api/support/faq", route => { helpReads++; return route.fulfill({ status: 503, json: { ok: false } }); });
   await page.goto("/support");
   const chat = page.getByRole("region", { name: "Your conversation", exact: true });
   const help = page.getByRole("region", { name: "Frequently asked questions", exact: true });
   await expect(chat.getByText("Synthetic support reply", { exact: true })).toBeVisible();
   await expect(chat.getByRole("textbox")).toBeEnabled();
+  await expect(help).toHaveCount(0);
+  expect(helpReads).toBe(0);
+  await page.getByRole("link", { name: "Frequently asked questions", exact: true }).click();
   await expect(help.getByRole("alert")).toContainText("Help articles could not be loaded.");
-  expect((await chat.boundingBox())!.y).toBeLessThanOrEqual((await help.boundingBox())!.y);
+  await expect(chat).toHaveCount(0);
+  expect(helpReads).toBe(1);
 });

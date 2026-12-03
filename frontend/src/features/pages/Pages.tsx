@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { AuthRestoreState } from "../../components/AuthRestoreState";
 import { multiplyDecimalStrings, multiplyDecimalStringsCeil, addDecimalStrings, divideDecimalStrings, compareDecimalStrings, isDecimalMultipleOfStep, addDecimalStep, floorDecimalToStep, roundDecimalToStep } from "../../lib/decimal";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Landmark, TrendingUp, TrendingDown, Clock3, ShieldAlert, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
 import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, hasRecordedWithdrawal, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
@@ -87,7 +87,7 @@ type MyAccountLink = {
 };
 function MyAccountRow({title,to,icon:Icon,detail,attention,unread=0}:MyAccountLink){
  const {t}=useI18n();
- return <Link to={to} state={to==="/rewards"?{from:"/me"}:undefined} className={myAccountRow}>
+ return <Link to={to} state={to==="/rewards"||to==="/withdraw/history"?{from:"/me"}:undefined} className={myAccountRow}>
   <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-brand-text-muted"/>
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
    <span className="min-w-0 text-sm font-medium text-brand-text [overflow-wrap:anywhere]">{t(title)}</span>
@@ -200,7 +200,7 @@ export function MyPage(){
    {/* Keep Orders mounted while account data is loading, failed or retrying. */}
    <div className="grid grid-cols-1 divide-y divide-brand-border border-b border-brand-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:[&>a]:px-3">
     <MyAccountRow {...orders}/>
-    <MyAccountRow title="Withdrawal history" to="/withdraw#withdrawal-history" icon={History}/>
+    <MyAccountRow title="Withdrawal history" to="/withdraw/history" icon={History}/>
     <MyAccountRow {...support}/>
    </div>
    {kyc==="rejected"?<div className="border-b border-brand-border"><MyAccountRow {...verification}/></div>:null}
@@ -1269,22 +1269,23 @@ export function SupportPage(){
  const requestedBack=(location.state as {from?:string}|null)?.from;
  const supportBackTo=requestedBack==="/home"||requestedBack==="/me"?requestedBack:"/me";
  const {status}=useAuth();
- return <PageFrame title="Customer support" tone="support" className="support-help-page" onBack={()=>navigate(supportBackTo, { replace: true })}>
-  <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)] lg:gap-8">
-   <div className="min-w-0">
-    {status==="authenticated"?<SupportChat />:status==="loading"?<AuthRestoreState />:
-     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border pb-4">
-      <div className="flex min-w-0 items-center gap-2.5"><Headset aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-text-muted"/><h2 className="text-sm font-semibold text-brand-text">{t("Contact support")}</h2></div>
-      <Button asChild size="sm"><Link to="/login">{t("Sign in to contact support")}</Link></Button>
-     </div>}
-   </div>
-   <div className="min-w-0 lg:border-l lg:border-brand-border lg:pl-6">
-    <SupportFaq />
-    <Link to="/trust" state={{from:"/support"}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
-     <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1">{t("Trust centre")}</span><ChevronRight aria-hidden="true" className="h-4 w-4"/>
-    </Link>
-   </div>
-  </div>
+ return <PageFrame title="Customer support" tone="support" className="support-help-page" onBack={()=>navigate(supportBackTo, { replace: true })}
+  action={<Link to="/support/help" className="inline-flex min-h-11 items-center gap-1.5 rounded px-1 text-sm text-brand-text-secondary hover:text-brand-text focus-visible:outline-brand-accent">{t("Frequently asked questions")}<ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0"/></Link>}>
+  {status==="authenticated"?<SupportChat />:status==="loading"?<AuthRestoreState />:
+   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border pb-4">
+    <div className="flex min-w-0 items-center gap-2.5"><Headset aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-text-muted"/><h2 className="text-sm font-semibold text-brand-text">{t("Contact support")}</h2></div>
+    <Button asChild size="sm"><Link to="/login">{t("Sign in to contact support")}</Link></Button>
+   </div>}
+ </PageFrame>;
+}
+
+export function SupportHelpPage(){
+ const {t}=useI18n();
+ return <PageFrame title="Frequently asked questions" tone="support" className="support-help-page" backTo="/support">
+  <SupportFaq />
+  <Link to="/trust" state={{from:"/support/help"}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
+   <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1">{t("Trust centre")}</span><ChevronRight aria-hidden="true" className="h-4 w-4"/>
+  </Link>
  </PageFrame>;
 }
 
@@ -1702,7 +1703,9 @@ function withdrawalNetAmount(amount: string | number, fee: string | number): str
  * Renders the withdrawal request workflow and wallet balance context.
  * Preserves saved-address, confirmation, and financial-ledger safeguards.
  */
-export function WithdrawPage(){
+export function WithdrawPage({ view = "crypto" }: { view?: "crypto" | "bank" | "history" } = {}){
+ const isHistory=view==="history";
+ const isBank=view==="bank";
  const {t,language}=useI18n();
  const [account,setAccount]=useState<AccountSnapshot|null>(null);
  const [addresses,setAddresses]=useState<SavedCryptoAddress[]>([]);
@@ -1723,6 +1726,7 @@ export function WithdrawPage(){
  const [fundPassword,setFundPassword]=useState("");
  const [twofaCode,setTwofaCode]=useState("");
  const [loading,setLoading]=useState(true);
+ const [loadedView,setLoadedView]=useState<"crypto"|"bank"|"history"|null>(null);
  const [submitting,setSubmitting]=useState(false);
  const [error,setError]=useState("");
  const [actionMessage,setActionMessage]=useState("");
@@ -1741,16 +1745,37 @@ export function WithdrawPage(){
  const historyHeadingRef=useRef<HTMLHeadingElement>(null);
  const historyLinkLocation=useLocation();
  const visitedHistoryLink=useRef<string|null>(null);
+ const pagedHistoryRef=useRef(false);
+ const legacyHistoryLink=view==="crypto"&&historyLinkLocation.hash==="#withdrawal-history";
 
  useEffect(()=>{
+  setFundPassword("");setTwofaCode("");setBankFundPassword("");setBankTwofaCode("");setAddressPickerOpen(false);setAmount("");setBankAmount("");
+ },[view]);
+
+ useEffect(()=>{
+  if(legacyHistoryLink)return;
   const controller=new AbortController();
-  setLoading(true);setHistoryLoading(true);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);setBankError("");setBankMessage("");
-  Promise.all([getAccount(controller.signal),getSavedCryptoAddresses(controller.signal),getWithdrawalConfig(controller.signal),getWithdrawalHistoryPage(null,controller.signal).catch(()=>null)])
-   .then(([snapshot,book,withdrawalConfig,historyPage])=>{
+  setLoading(true);setHistoryLoading(isHistory);setHistoryRecords([]);setHistoryCursor(null);setHistoryHasMore(false);setHistoryError("");setAccount(null);setAddresses([]);setBankAddresses([]);setConfig(null);setError("");setNeedsSignIn(false);setBankError("");setBankMessage("");
+  pagedHistoryRef.current=false;
+  if(isHistory){
+   getWithdrawalHistoryPage(null,controller.signal).then(page=>{
     if(controller.signal.aborted)return;
-    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setBankAddresses(book.filter((item):item is BankAddress=>item.type==="bank"));setConfig(withdrawalConfig);if(historyPage){setHistoryRecords(historyPage.withdrawals);setHistoryCursor(historyPage.next_cursor);setHistoryHasMore(historyPage.has_more&&!!historyPage.next_cursor);}else{setHistoryError("Withdrawal history is temporarily unavailable.");}
+    setHistoryRecords(page.withdrawals);setHistoryCursor(page.next_cursor);setHistoryHasMore(page.has_more&&!!page.next_cursor);
+   }).catch(reason=>{
+    if(controller.signal.aborted)return;
+    const signedOut=reason instanceof ApiError&&(reason.status===401||reason.code==="AUTH_REQUIRED");
+    setNeedsSignIn(signedOut);
+    if(!signedOut)setHistoryError("Withdrawal history is temporarily unavailable.");
+   }).finally(()=>{if(!controller.signal.aborted){setLoadedView(view);setLoading(false);setHistoryLoading(false);}});
+   return ()=>controller.abort();
+  }
+  Promise.all([getAccount(controller.signal),getSavedCryptoAddresses(controller.signal),getWithdrawalConfig(controller.signal)])
+   .then(([snapshot,book,withdrawalConfig])=>{
+    if(controller.signal.aborted)return;
+    setAccount(snapshot);setAddresses(book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"));setBankAddresses(book.filter((item):item is BankAddress=>item.type==="bank"));setConfig(withdrawalConfig);
     const usable=book.filter((item):item is SavedCryptoAddress=>item.type==="crypto"&&!item.blocked&&!item.unbound);
     const usableBank=book.filter((item):item is BankAddress=>item.type==="bank"&&!item.blocked&&!item.unbound);
+    if(!isBank){
     const storageKey="btcbox.withdraw.pending.v1."+snapshot.uid;
     try{
      const raw=window.localStorage.getItem(storageKey);
@@ -1767,6 +1792,7 @@ export function WithdrawPage(){
       setPendingIntent(null);setPendingIntentInvalid(false);setSelectedCoin(preferredCoin);setSelectedId(eligible[0]?.id||"");
      }
     }catch{setPendingIntentInvalid(true);setError("We couldn't verify your saved withdrawal request. Check withdrawal history before trying again.");}
+    }else{
     const bankStorageKey="btcbox.withdraw.bank.pending.v1."+snapshot.uid;
     try{
      const rawBank=window.localStorage.getItem(bankStorageKey);
@@ -1780,6 +1806,7 @@ export function WithdrawPage(){
       setBankPending(null);setBankSelectedId(usableBank[0]?.id||"");
      }
     }catch{setBankError("We couldn't verify the saved bank withdrawal request. Check withdrawal history before trying again.");}
+    }
    })
    .catch(reason=>{
     if(reason instanceof Error&&reason.name==="AbortError")return;
@@ -1790,9 +1817,9 @@ export function WithdrawPage(){
      setError(signedOut?"":t("Account data is temporarily unavailable."));
     }
    })
-   .finally(()=>{if(!controller.signal.aborted){setLoading(false);setHistoryLoading(false);}});
+   .finally(()=>{if(!controller.signal.aborted){setLoadedView(view);setLoading(false);setHistoryLoading(false);}});
   return ()=>controller.abort();
- },[reload]);
+ },[reload,view,isHistory,isBank,legacyHistoryLink]);
 
  useEffect(()=>{
   const refreshWhenVisible=()=>{if(document.visibilityState==="visible")setReload(value=>value+1);};
@@ -1800,28 +1827,29 @@ export function WithdrawPage(){
   return ()=>document.removeEventListener("visibilitychange",refreshWhenVisible);
  },[]);
 
- // Keep the withdrawal history and available balance synchronized with staff review
- // while the user remains on this page. This refreshes read-only state only, so it
- // never clears a partially completed withdrawal form.
+ // Refresh only this page's read-side data, without replacing a partially entered form.
  useEffect(()=>{
-  let timer:number|undefined;
-  const refreshReviewedWithdrawal=async()=>{
-   if(document.visibilityState!=="visible")return;
+  if(legacyHistoryLink)return;
+  const controller=new AbortController();
+  let refreshing=false;
+  const refresh=async()=>{
+   if(document.visibilityState!=="visible"||refreshing)return;
+   if(isHistory&&pagedHistoryRef.current)return;
+   refreshing=true;
    try{
-    const snapshot=await getAccount();
-    setAccount(snapshot);
-   }catch{}
-   try{
-    const page=await getWithdrawalHistoryPage(null);
-    setHistoryRecords(page.withdrawals);
-    setHistoryCursor(page.next_cursor);
-    setHistoryHasMore(page.has_more&&!!page.next_cursor);
-    setHistoryError("");
-   }catch{}
+    if(isHistory){
+     const page=await getWithdrawalHistoryPage(null,controller.signal);
+     if(controller.signal.aborted||pagedHistoryRef.current)return;
+     setHistoryRecords(page.withdrawals);setHistoryCursor(page.next_cursor);setHistoryHasMore(page.has_more&&!!page.next_cursor);setHistoryError("");
+    }else{
+     const snapshot=await getAccount(controller.signal);
+     if(!controller.signal.aborted)setAccount(snapshot);
+    }
+   }catch{}finally{refreshing=false;}
   };
-  timer=window.setInterval(()=>{void refreshReviewedWithdrawal();},5000);
-  return ()=>{if(timer!==undefined)window.clearInterval(timer);};
- },[]);
+  const timer=window.setInterval(()=>{void refresh();},5000);
+  return ()=>{controller.abort();window.clearInterval(timer);};
+ },[isHistory,view,reload,legacyHistoryLink]);
 
  const usableAddresses=addresses.filter(item=>{
   if(item.blocked||item.unbound||!config)return false;
@@ -1973,7 +2001,8 @@ export function WithdrawPage(){
   return ()=>{controller.abort();if(timer!==undefined)window.clearTimeout(timer);};
  },[loading,pendingIntent,bankPending,pendingStorageKey,bankPendingStorageKey,submitting,bankSubmitting,t]);
  const loadMoreHistory=async()=>{
-  if(!historyHasMore||!historyCursor||historyLoading)return;
+  if(!isHistory||!historyHasMore||!historyCursor||historyLoading)return;
+  pagedHistoryRef.current=true;
   setHistoryLoading(true);setHistoryError("");
   try{
    const page=await getWithdrawalHistoryPage(historyCursor);
@@ -1982,31 +2011,36 @@ export function WithdrawPage(){
   }catch{setHistoryError("Withdrawal history is temporarily unavailable.");}
   finally{setHistoryLoading(false);}
  };
- const historyAvailable=!loading&&(!needsSignIn||DEV_OPEN_ACCOUNT_PAGES)&&(!error||Boolean(account));
+ const historyAvailable=isHistory&&loadedView===view&&!loading&&!needsSignIn;
  const visibleHistory=historyRecords.filter(item=>historyFilter==="all"||normalizeWithdrawalStatus(item.status)===historyFilter);
- const goToHistory=()=>{
-  const heading=historyHeadingRef.current;
-  if(!heading)return;
-  heading.focus({preventScroll:true});
-  heading.scrollIntoView({block:"start",behavior:"instant"});
- };
  useEffect(()=>{
-  if(!historyAvailable||historyLinkLocation.hash!=="#withdrawal-history"||visitedHistoryLink.current===historyLinkLocation.key)return;
+  if(!historyAvailable||visitedHistoryLink.current===historyLinkLocation.key)return;
   const frame=window.requestAnimationFrame(()=>{
    if(!historyHeadingRef.current)return;
    visitedHistoryLink.current=historyLinkLocation.key;
-   goToHistory();
+   historyHeadingRef.current.focus({preventScroll:true});
   });
   return ()=>window.cancelAnimationFrame(frame);
- },[historyAvailable,historyLinkLocation.hash,historyLinkLocation.key]);
- return <PageFrame title="Withdraw" tone="assets" backTo="/assets" className="funds-flow-page" stackActionOnMobile action={historyAvailable?<Button type="button" size="sm" variant="outline" className="min-h-11 gap-2 px-2 sm:px-3" aria-controls="withdrawal-history" onClick={goToHistory}><History aria-hidden="true" className="h-4 w-4 shrink-0"/>{t("Withdrawal history")}</Button>:undefined}>
-  <div className="mx-auto w-full max-w-3xl space-y-5">
-  {loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t("Loading wallet and saved addresses…")}</CardContent></Card>
+ },[historyAvailable,historyLinkLocation.key]);
+ if(legacyHistoryLink)return <Navigate to="/withdraw/history" replace state={historyLinkLocation.state}/>;
+ const withdrawalViews=[{id:"crypto",title:"Crypto withdrawal",to:"/withdraw"},{id:"bank",title:"Bank withdrawal",to:"/withdraw/bank"},{id:"history",title:"Withdrawal history",to:"/withdraw/history"}] as const;
+ const backTo=(historyLinkLocation.state as {from?:string}|null)?.from==="/me"?"/me":"/assets";
+ return <PageFrame title="Withdraw" tone="assets" backTo={backTo} className="funds-flow-page">
+  <div className="mx-auto w-full max-w-3xl space-y-4">
+  <nav aria-label={t("Withdraw")} className="grid grid-cols-3 gap-1 border-b border-brand-border">
+   {withdrawalViews.map(item=>{
+    const current=item.id===view;
+    const style=`flex min-h-12 min-w-0 items-center justify-center border-b-2 px-1 py-2 text-center text-xs [overflow-wrap:anywhere] sm:text-sm ${current?"border-brand-accent font-semibold text-brand-text":"border-transparent text-brand-text-muted hover:text-brand-text"}`;
+    return (submitting||bankSubmitting)?<span key={item.id} aria-current={current?"page":undefined} aria-disabled="true" className={style}>{t(item.title)}</span>
+     :<Link key={item.id} to={item.to} state={historyLinkLocation.state} aria-current={current?"page":undefined} className={style+" focus-visible:outline-brand-accent"}>{t(item.title)}</Link>;
+   })}
+  </nav>
+  {loading||loadedView!==view?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t(isHistory?"Loading…":"Loading wallet and saved addresses…")}</CardContent></Card>
   :needsSignIn&&!DEV_OPEN_ACCOUNT_PAGES?<Card className="border-brand-border bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p><Button asChild size="sm" className="h-10"><Link to="/login">{t("Go to sign in")}</Link></Button></CardContent></Card>
   :error&&!account?<Card className="border-brand-danger/30 bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5"><p className="text-sm text-brand-danger" role="alert">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button></CardContent></Card>
   :<>
-   {!config?.actions_enabled ? <div className="rounded-xl border border-brand-border bg-brand-surface p-4 text-sm text-brand-text-muted" role="status">{t("Withdrawals are currently unavailable.")}</div> : null}
-   {config?.actions_enabled ? (
+   {!isHistory&&!config?.actions_enabled ? <div className="rounded-xl border border-brand-border bg-brand-surface p-4 text-sm text-brand-text-muted" role="status">{t("Withdrawals are currently unavailable.")}</div> : null}
+   {!isHistory&&!isBank&&config?.actions_enabled ? (
 <Card aria-busy={submitting} className="relative overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-surface"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><ArrowUpRight className="h-5 w-5"/></span><div className="min-w-0"><CardTitle>{t("Submit withdrawal")}</CardTitle><Link to="/address-book" className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-brand-accent hover:underline">{t("Saved crypto addresses")}</Link></div></div></CardHeader><CardContent className="p-4 sm:p-6">
     {withdrawalCoins.length===0?<div className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted">{t("No available withdrawal asset. Please contact support.")}</div>
     :<form aria-busy={submitting} className="space-y-4" onSubmit={submit}>
@@ -2042,7 +2076,7 @@ export function WithdrawPage(){
    </CardContent></Card>
 ) : null}
 
-   {config?.actions_enabled ? (
+   {isBank&&config?.actions_enabled ? (
 <Card className="relative overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-brand-accent"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Landmark className="h-5 w-5"/></span><div className="min-w-0"><CardTitle>{t("Bank card withdrawal")}</CardTitle><CardDescription>{t("Withdraw USDT to a saved bank account. No blockchain transfer is used; staff complete the bank payout manually after approval.")}</CardDescription></div></div></CardHeader><CardContent className="p-4 sm:p-6">
     {!selectedBankAddress?<div className="rounded-xl border border-dashed border-brand-border p-5 text-sm text-brand-text-muted"><p>{t("No saved bank account.")}</p><Link to="/address-book" className="mt-2 inline-flex min-h-10 items-center font-medium text-brand-accent hover:underline">{t("Add bank account")}</Link></div>
     :<form aria-busy={bankSubmitting} className="space-y-4" onSubmit={submitBank}>
@@ -2063,7 +2097,7 @@ export function WithdrawPage(){
    </CardContent></Card>
 ) : null}
 
-   <Card id="withdrawal-history" role="region" aria-labelledby="withdrawal-history-title" className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
+   {isHistory?<Card id="withdrawal-history" role="region" aria-labelledby="withdrawal-history-title" className="overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
     <CardHeader className="gap-3 border-b border-brand-border bg-brand-surface-2/60 sm:flex-row sm:items-center sm:justify-between">
      <div className="min-w-0"><CardTitle id="withdrawal-history-title" ref={historyHeadingRef} tabIndex={-1} className="scroll-mt-4">{t("Withdrawal history")}</CardTitle></div>
      <select aria-label={t("Withdrawal history")} value={historyFilter} onChange={event=>setHistoryFilter(event.target.value as typeof historyFilter)} className="min-h-10 w-full rounded-lg border border-brand-border bg-brand-surface px-3 text-sm text-brand-text sm:w-auto">
@@ -2098,7 +2132,7 @@ export function WithdrawPage(){
       {historyError?<p role="alert" className="text-sm text-brand-danger">{t(historyError)}</p>:null}
       {historyHasMore?<Button type="button" variant="outline" className="w-full" disabled={historyLoading} onClick={()=>void loadMoreHistory()}>{historyLoading?t("Loading…"):t("Load more")}</Button>:null}
     </CardContent>
-   </Card>
+   </Card>:null}
 
    
   </>}

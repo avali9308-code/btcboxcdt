@@ -403,6 +403,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "La transición del libro financiero no está habilitada. Puedes consultar tu cartera, pero todavía no se pueden enviar solicitudes de retiro.",
   "Submit for staff review": "Enviar para revisión del personal",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "El resultado de la solicitud aún no está confirmado. Vuelve a introducir la contraseña de fondos y el código 2FA; después, reintenta con el mismo ID.",
+  "Crypto withdrawal": "Retiro de criptomonedas",
+  "Bank withdrawal": "Retiro bancario",
   "Withdrawal history": "Historial de retiros",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "Consulta la revisión del personal y la finalización del pago manual. La aprobación no significa que la transferencia ya se haya enviado.",
   "Saved crypto addresses": "Direcciones cripto guardadas",

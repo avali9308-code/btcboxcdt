@@ -329,7 +329,7 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .tone-earn { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-support { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .my-account-page { max-width: 64rem; }
-.support-help-page { max-width: 68rem; }
+.support-help-page { max-width: 48rem; }
 .tone-admin { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-home { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .page-accent { color: var(--page-accent, var(--brand-accent)); }

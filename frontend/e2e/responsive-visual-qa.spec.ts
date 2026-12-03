@@ -1090,7 +1090,7 @@ test("withdrawal history shortcut brings the record list into view without submi
   });
 
   await page.goto("/withdraw");
-  const shortcut = page.getByRole("button", { name: "Withdrawal history", exact: true });
+  const shortcut = page.getByRole("link", { name: "Withdrawal history", exact: true });
   const title = page.getByRole("heading", { name: "Withdraw", exact: true });
   await expect(title).toBeInViewport();
   await expect(shortcut).toBeInViewport();
@@ -1104,8 +1104,8 @@ test("withdrawal history shortcut brings the record list into view without submi
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(history.getByText("No withdrawal history yet.", { exact: true })).toBeVisible();
-  await expect(amount).toHaveValue("10");
-  await expect(page).toHaveURL(/\/withdraw$/);
+  await expect(amount).toHaveCount(0);
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
   expect(writes).toEqual([]);
 });
 
@@ -1117,13 +1117,13 @@ test("withdrawal history distinguishes an unavailable request from a successful 
     ? route.fulfill({ json: { ok: true, withdrawals: [], has_more: false, next_cursor: null } })
     : route.fulfill({ status: 503, json: { ok: false } }));
 
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/history");
   const history = page.getByRole("region", { name: "Withdrawal history" });
   const empty = history.getByText("No withdrawal history yet.", { exact: true });
   const error = history.getByRole("alert");
   await expect(error).toHaveText("Withdrawal history is temporarily unavailable.");
   await expect(empty).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Withdrawal history", exact: true })).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Withdrawal history", exact: true })).toBeEnabled();
 
   available = true;
   await page.clock.fastForward(5000);
@@ -1141,7 +1141,7 @@ test("withdrawal history keeps unmatched filters open to older pages @routing", 
       status: next ? "completed" : "pending",
     }], has_more: !next, next_cursor: next ? null : "test-cursor" } });
   });
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/history");
   const history = page.getByRole("region", { name: "Withdrawal history" });
   await history.getByRole("combobox").selectOption("completed");
   await expect(history.getByText("No withdrawal history yet.", { exact: true })).toHaveCount(0);
@@ -1306,7 +1306,7 @@ test("@routing bank withdrawal retains its saved request until a matching record
       withdrawal_id: "fixture-bank-row", coin: "USDT", network: "BANK", status: "pending",
     } } });
   });
-  await page.goto("/withdraw");
+  await page.goto("/withdraw/bank");
   await expect.poll(() => reads).toBeGreaterThan(0);
   await expect(page.getByRole("button", { name: "Retry same request", exact: true })).toBeVisible();
   expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || "{}").request_id, key)).toBe(id);
@@ -1499,11 +1499,53 @@ test("My account jumps to withdrawal history after the authenticated page loads 
   });
   await page.goto("/me");
   const entry=page.getByRole("main").getByRole("link",{name:"Withdrawal history",exact:true});
-  await expect(entry).toHaveAttribute("href","/withdraw#withdrawal-history");
+  await expect(entry).toHaveAttribute("href","/withdraw/history");
   await entry.click();
-  await expect(page).toHaveURL(/\/withdraw#withdrawal-history$/);
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
   const heading=page.locator("#withdrawal-history-title");
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport({ratio:1});
+  expect(writes).toEqual([]);
+});
+
+test("withdraw routes isolate crypto, bank, and records without sending funds @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  await installVisualApiMocks(page);
+  await page.route("**/api/addresses", route => route.fulfill({ json: { ok: true, addresses: [
+    { id:"crypto-fixture", type:"crypto", coin:"USDT", network:"TRC20", address:"CRYPTO-TEST-ONLY" },
+    { id:"bank-fixture", type:"bank", bank_name:"Local Fake Bank", account_holder:"Example", account_number:"1234" },
+  ] } }));
+  const writes:string[]=[];
+  let formReads=0;
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if(path.startsWith("/api/")&&request.method()!=="GET")writes.push(path);
+    if(path==="/api/addresses"||path==="/api/withdrawal/config")formReads++;
+  });
+  await page.goto("/withdraw");
+  const nav=page.getByRole("navigation",{name:"Withdraw",exact:true});
+  const bank=page.getByRole("combobox",{name:"Bank account",exact:true});
+  const asset=page.getByRole("combobox",{name:"Asset",exact:true});
+  const history=page.getByRole("region",{name:"Withdrawal history",exact:true});
+  await expect(nav.getByRole("link",{name:"Crypto withdrawal"})).toHaveAttribute("aria-current","page");
+  await expect(asset).toBeVisible();
+  await expect(bank).toHaveCount(0);
+  await expect(history).toHaveCount(0);
+  await nav.getByRole("link",{name:"Bank withdrawal",exact:true}).click();
+  await expect(page).toHaveURL(/\/withdraw\/bank$/);
+  await expect(bank).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await expect(history).toHaveCount(0);
+  const beforeHistory=formReads;
+  await nav.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(history).toBeVisible();
+  await expect(asset).toHaveCount(0);
+  await expect(bank).toHaveCount(0);
+  await expect(page.getByLabel("Fund password",{exact:true})).toHaveCount(0);
+  expect(formReads).toBe(beforeHistory);
+  await page.goto("/withdraw#withdrawal-history");
+  await expect(page).toHaveURL(/\/withdraw\/history$/);
+  await expect(history).toBeVisible();
+  expect(formReads).toBe(beforeHistory);
   expect(writes).toEqual([]);
 });

@@ -419,6 +419,8 @@
   "The financial ledger cutover has not been enabled. You can review your wallet, but no withdrawal request can be submitted yet.": "财务账本切换尚未启用。你可以查看钱包，但暂时无法提交提现申请。",
   "Submit for staff review": "提交工作人员审核",
   "Request result is not yet confirmed. Re-enter your fund password and 2FA code, then retry with the same request ID.": "申请结果尚未确认。请重新输入资金密码和 2FA 代码，并使用相同请求 ID 重试。",
+  "Crypto withdrawal": "加密提现",
+  "Bank withdrawal": "银行卡提现",
   "Withdrawal history": "提现记录",
   "Track staff review and manual payout completion. Approval does not mean the transfer has been sent.": "跟踪工作人员审核和手动付款进度。审核通过不代表转账已经发出。",
   "Saved crypto addresses": "已保存的加密货币地址",
