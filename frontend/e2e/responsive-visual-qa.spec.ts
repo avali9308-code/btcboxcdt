@@ -1490,3 +1490,20 @@ for (const route of routes.filter((item) => [
     }
   });
 }
+
+test("My account jumps to withdrawal history after the authenticated page loads @routing", async ({ page }) => {
+  await installVisualApiMocks(page);
+  const writes:string[]=[];
+  page.on("request",request=>{
+    if(new URL(request.url()).pathname.startsWith("/api/")&&request.method()!=="GET")writes.push(request.url());
+  });
+  await page.goto("/me");
+  const entry=page.getByRole("main").getByRole("link",{name:"Withdrawal history",exact:true});
+  await expect(entry).toHaveAttribute("href","/withdraw#withdrawal-history");
+  await entry.click();
+  await expect(page).toHaveURL(/\/withdraw#withdrawal-history$/);
+  const heading=page.locator("#withdrawal-history-title");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ratio:1});
+  expect(writes).toEqual([]);
+});

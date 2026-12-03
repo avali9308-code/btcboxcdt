@@ -507,7 +507,7 @@ test("authenticated My account places Orders above secondary links @routing", as
   const orders = main.getByRole("link", { name: "Orders", exact: true });
   await expect(orders).toHaveAttribute("href", "/orders");
   await expect(orders).toBeInViewport();
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Address book", "Support", "Referral & Rewards"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"], a[href="/rewards"]')).toHaveText(["Orders", "Support", "Address book", "Referral & Rewards"]);
   await expect(main.getByRole("button", { name: "Sign out", exact: true })).toBeAttached();
 });
 
@@ -540,12 +540,12 @@ test("My account keeps keyboard focus on Orders while the profile fails and reco
   await retry.click();
   await expect(main.getByText("qa_user", { exact: true })).toBeVisible();
   await expect(orders).toHaveCount(1);
-  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Address book", "Support"]);
+  await expect(main.locator('a[href="/orders"], a[href="/address-book"], a[href="/support"]')).toHaveText(["Orders", "Support", "Address book"]);
   await orders.focus();
   await page.keyboard.press("Tab");
-  const addressBook = main.getByRole("link", { name: "Address book", exact: true });
-  await expect(addressBook).toBeFocused();
-  await expect(addressBook).toHaveCSS("box-shadow", /inset/);
+  const history = main.getByRole("link", { name: "Withdrawal history", exact: true });
+  await expect(history).toBeFocused();
+  await expect(history).toHaveCSS("box-shadow", /inset/);
 });
 
 test("My account security shortcuts focus the matching setting without opening a form @routing", async ({ page }) => {
@@ -1825,4 +1825,63 @@ test("@routing spot terminal direct URL and browser refresh preserve the termina
 test("@routing unknown paths resolve to the explicit 404 page", async ({ page }) => {
   await page.goto("/this-route-does-not-exist");
   await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
+});
+
+test("My account stays usable while scrolling and names the verified sign-in method @routing", async ({ page }, info) => {
+  const phone = info.project.name === "mobile-chromium";
+  await page.setViewportSize({ width: phone ? 320 : 1280, height: phone ? 600 : 500 });
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...authenticatedAccountFixture, username: "", email: "my-fixture@example.invalid",
+    auth_providers: ["google"], kyc: { status: "rejected" },
+  } }));
+  await page.route("**/api/chat/unread", route => route.fulfill({ json: { ok: true, unread: 2 } }));
+  await page.goto("/me");
+  const main = page.getByRole("main");
+  await expect(main.getByText("my-fixture@example.invalid", { exact: true })).toHaveCount(1);
+  await expect(main.getByText(/\*\*\*/)).toHaveCount(0);
+  await expect(main.getByLabel("Unread support replies")).toHaveText("2");
+  await expect(main.getByRole("link", { name: /Linked sign-in methods Google/ })).toBeVisible();
+  const nextSteps = await main.locator('a[href="/orders"],a[href="/withdraw#withdrawal-history"],a[href="/support"],a[href="/kyc"]').allTextContents();
+  expect(nextSteps.slice(0, 4)).toEqual(["Orders", "Withdrawal history", "Support2", "VerificationRejected"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 320 : 1280);
+  const signOut = main.getByRole("button", { name: "Sign out", exact: true });
+  if (phone) {
+    const client = await page.context().newCDPSession(page);
+    const nav = page.getByRole("navigation", { name: "Primary navigation" });
+    await expect(nav).toBeVisible();
+    const bottom = (await nav.boundingBox())!.y;
+    const x = 265, y = Math.floor(bottom - 44);
+    for (let swipe=0; swipe<3; swipe++) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x,y }] });
+      for (let offset=45;offset<=315;offset+=45) {
+        await client.send("Input.dispatchTouchEvent", { type:"touchMove", touchPoints:[{ x,y:y-offset }] });
+        await new Promise(resolve=>setTimeout(resolve, 16));
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBeGreaterThan(40);
+    // As well as scrolling, a keyboard-focused action must stay clear of the dock.
+    await signOut.focus();
+    await expect(signOut).toBeFocused();
+    expect((await signOut.boundingBox())!.y + (await signOut.boundingBox())!.height).toBeLessThanOrEqual(bottom);
+  } else {
+    const box = (await main.boundingBox())!;
+    await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
+    const bottom = (await signOut.boundingBox())!;
+    await page.mouse.wheel(0, Math.ceil(Math.max(90, bottom.y + bottom.height - (box.y + box.height) + 28)));
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBeGreaterThan(40);
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("My account uses a shortened wallet identity without duplicating UID @routing", async ({ page }) => {
+  await page.route("**/api/account", route => route.fulfill({ json: {
+    ...authenticatedAccountFixture, username:"", email:"", uid:"wallet-fixture-uid", has_login_password:false,
+    wallet_address:"0x1234567890abcdef1234567890abcdeffe1234", auth_providers:["web3"],
+  } }));
+  await page.goto("/me");
+  const main = page.getByRole("main");
+  await expect(main.getByText("0x1234…1234", { exact:true })).toBeVisible();
+  await expect(main.getByText("wallet-fixture-uid", { exact:true })).toBeVisible();
+  await expect(main.getByRole("link", { name:/Linked sign-in methods Wallet/ })).toBeVisible();
 });

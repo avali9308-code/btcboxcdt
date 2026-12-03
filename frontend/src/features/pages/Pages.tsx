@@ -80,6 +80,24 @@ function conversionFailure(reason: unknown, fallbackKey: string) {
   const match = CONVERSION_FAILURE_KEYS.find(([candidate]) => candidate === code);
   return match ? match[1] : localizedFailure(reason, fallbackKey);
 }
+const myAccountRow = "flex min-h-12 min-w-0 items-center gap-2.5 px-1 py-1.5 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
+
+type MyAccountLink = {
+ title:string; to:string; icon:typeof Headset; detail?:string; attention?:boolean; unread?:number;
+};
+function MyAccountRow({title,to,icon:Icon,detail,attention,unread=0}:MyAccountLink){
+ const {t}=useI18n();
+ return <Link to={to} state={to==="/rewards"?{from:"/me"}:undefined} className={myAccountRow}>
+  <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-brand-text-muted"/>
+  <span className="flex min-w-0 flex-1 flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
+   <span className="min-w-0 text-sm font-medium text-brand-text [overflow-wrap:anywhere]">{t(title)}</span>
+   {detail?<span className={`min-w-0 text-xs [overflow-wrap:anywhere] min-[380px]:max-w-[43%] min-[380px]:text-right ${attention?"text-brand-warning":"text-brand-text-muted"}`}>{detail}</span>:null}
+  </span>
+  {unread>0?<span aria-label={t("Unread support replies")} className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">{unread>99?"99+":unread}</span>:null}
+  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-text-muted"/>
+ </Link>;
+}
+
 export function MyPage(){
  const {t}=useI18n();
  const {status,signOut}=useAuth();
@@ -91,15 +109,20 @@ export function MyPage(){
  const [error,setError]=useState("");
  const [reload,setReload]=useState(0);
  const [uidCopied,setUidCopied]=useState(false);
- const maskEmail=(email:string)=>{const at=email.indexOf("@");if(at<=2)return email;const head=email.slice(0,2);const tail=email.slice(Math.max(2,at-2),at);return head+"***"+tail+email.slice(at);};
- const copyUid=async()=>{if(!account?.uid)return;try{await navigator.clipboard.writeText(account.uid);setUidCopied(true);window.setTimeout(()=>setUidCopied(false),1800);}catch{}};
+ const copyTimeout=useRef<ReturnType<typeof setTimeout>|null>(null);
+ useEffect(()=>()=>{if(copyTimeout.current!==null)clearTimeout(copyTimeout.current);},[]);
+ const copyUid=async()=>{
+  if(!account?.uid)return;
+  try{
+   await navigator.clipboard.writeText(account.uid);setUidCopied(true);
+   if(copyTimeout.current!==null)clearTimeout(copyTimeout.current);
+   copyTimeout.current=setTimeout(()=>setUidCopied(false),1800);
+  }catch{}
+ };
  const handleSignOut=async()=>{try{await signOut();}catch{}navigate("/home");};
  useEffect(()=>{
   if(status==="loading"){setLoading(true);return;}
-  // Local development: render the account profile layout without a session so
-  // the page can be edited. The placeholder carries only empty fields, and the
-  // API still refuses every account read, so nothing is invented or unlocked.
-  if(status!=="authenticated"){setAccount(DEV_OPEN_ACCOUNT_PAGES?({...DEV_ACCOUNT_PLACEHOLDER} as unknown as AccountSnapshot):null);setLoading(false);setError("");return;}
+  if(status!=="authenticated"){setAccount(null);setLoading(false);setError("");return;}
   const controller=new AbortController();
   setLoading(true);setAccount(null);setError("");
   getAccount(controller.signal).then(snapshot=>{
@@ -113,64 +136,86 @@ export function MyPage(){
   }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
  },[status,reload]);
- // Authoritative unread support reply count (GET /api/chat/unread).
- // Loaded independently so a badge failure never blocks the account profile.
  useEffect(()=>{
   if(status!=="authenticated"){setSupportUnread(0);return;}
   const controller=new AbortController();
   getSupportUnread(controller.signal).then((count)=>{if(!controller.signal.aborted)setSupportUnread(count);}).catch(()=>{});
   return ()=>controller.abort();
  },[status,reload]);
- const ordersShortcut={title:"Orders",to:"/orders",icon:ChartNoAxesCombined};
- // Keep the same Orders link mounted while the profile loads, fails, or is retried.
+
  const signedIn=status==="authenticated";
- const hasAccountDetails=!loading&&!error&&account&&(signedIn||DEV_OPEN_ACCOUNT_PAGES);
- const accountRow="flex min-h-[52px] items-center gap-3 px-4 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
- const links=[
-  {title:"Support",to:"/support",icon:Headset},
-  {title:"Trust centre",to:"/trust",icon:ShieldCheck},
-  ...(signedIn?[]:[ordersShortcut]),
+ const profile=signedIn&&!loading&&!error?account:null;
+ const username=profile?.username?.trim();
+ const email=profile?.email?.trim();
+ const address=profile?.wallet_address?.trim();
+ const walletLabel=address&&address.length>15?`${address.slice(0,6)}…${address.slice(-4)}`:address;
+ const identity=profile&&(username||email||walletLabel||profile.uid||"—");
+ const providers=new Set([...(profile?.auth_providers||[]),...(profile?.linked_identities||[]).map(row=>row.provider)]);
+ const methods=[
+  ...(providers.has("google")?[t("Google")]:[]),
+  ...(providers.has("email")||providers.has("password")?[t("Email")]:[]),
+  ...(providers.has("web3")||providers.has("wallet")||address?[t("Wallet")]:[]),
+ ];
+ const kyc=profile?.kyc?normalizeKycStatus(profile.kyc.status):null;
+ const verification:MyAccountLink={title:"Verification",to:"/kyc",icon:BadgeCheck,detail:kyc?kycStatusLabel(kyc,t):undefined,attention:kyc==="rejected"};
+ const orders:MyAccountLink={title:"Orders",to:"/orders",icon:ChartNoAxesCombined};
+ const support:MyAccountLink={title:"Support",to:"/support",icon:Headset,unread:supportUnread};
+ const security:MyAccountLink[]=[
+  ...(kyc==="rejected"?[]:[verification]),
+  {title:"Fund password",to:"/fund-password",icon:KeyRound},
+  {title:"Two-factor authentication",to:"/settings#two-factor",icon:ShieldCheck,
+   detail:typeof profile?.twofa_enabled==="boolean"?t(profile.twofa_enabled?"Enabled":"Not enabled"):undefined},
+  {title:"Linked sign-in methods",to:"/settings#login-methods",icon:KeyRound,detail:methods.join(" · ")||undefined},
+ ];
+ const other:MyAccountLink[]=[
+  {title:"Address book",to:"/address-book",icon:Wallet},
   {title:"Settings",to:"/settings",icon:ShieldCheck},
+  {title:"Trust centre",to:"/trust",icon:ShieldCheck},
   {title:"Referral & Rewards",to:"/rewards",icon:Gift},
  ];
- return <PageFrame title="My account" tone="account">
+ return <PageFrame title="My account" tone="account" className="my-account-page">
   {status==="loading"?<AuthRestoreState label="Loading account profile…"/>
-  :status!=="authenticated"&&!DEV_OPEN_ACCOUNT_PAGES?
-   <Card className="border-brand-border bg-brand-surface overflow-hidden"><CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5">
-    <div className="flex items-center gap-3.5"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand-accent/25 bg-brand-accent/10 text-brand-accent"><LockKeyhole className="h-5 w-5"/></div><div><p className="font-bold text-base text-brand-text">{t("Sign in to your account")}</p><p className="text-xs text-brand-text-muted mt-0.5">{t("Sign in to view balances, orders, and security settings.")}</p></div></div>
-    <div className="flex flex-wrap items-center gap-2 sm:shrink-0"><Button type="button" size="sm" className="min-w-[88px]" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" size="sm" variant="outline" className="min-w-[88px]" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
-   </CardContent></Card>
-  :loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-6 text-sm text-brand-text-muted" role="status">{t("Loading account profile…")}</CardContent></Card>
-  :error?<Card className="border-brand-danger/30 bg-brand-surface"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5"><p className="text-sm text-brand-danger" role="alert">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload((n)=>n+1)}>{t("Try again")}</Button></CardContent></Card>
-  :account?<Card className="border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]"><CardContent className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
-    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-accent/30 to-brand-cyan/20 text-xl font-bold text-brand-accent">{status==="authenticated"?(account.username||account.email||"—").charAt(0).toUpperCase():<LockKeyhole className="h-6 w-6"/>}</div>
-    <div className="min-w-0 flex-1">
-     <p className="truncate text-lg font-bold text-brand-text">{status==="authenticated"?(account.username||account.email||"—"):t("Not signed in")}</p>
-     <p className="mt-0.5 truncate text-sm text-brand-text-secondary">{status==="authenticated"?(account.email?maskEmail(account.email):"—"):t("Sign in to view your BTCBOX account profile.")}</p>
-     {status==="authenticated"?<div className="mt-2 flex flex-wrap items-center gap-2">
-      <span className="text-xs text-brand-text-muted">{t("UID")}</span>
-      <span className="font-mono text-xs tabular-nums text-brand-text-secondary">{account.uid||"—"}</span>
-      <button type="button" onClick={()=>void copyUid()} className="inline-flex items-center gap-1 rounded-md border border-brand-border px-2 py-0.5 text-xs text-brand-text-muted transition-colors hover:border-brand-accent/40 hover:text-brand-text">{uidCopied?<><Check className="h-3 w-3 text-brand-success"/>{t("Copied")}</>:<><Copy className="h-3 w-3"/>{t("Copy")}</>}</button>
-     </div>:<Button type="button" size="sm" variant="outline" className="mt-3" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button>}
-    </div>
-   </CardContent></Card>
-  :null}
-  {(signedIn||hasAccountDetails)&&<div className="divide-y divide-brand-border-subtle overflow-hidden rounded-xl border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)]">
-    {signedIn&&<Link to={ordersShortcut.to} className={accountRow}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><ChartNoAxesCombined className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Orders")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>}
-    {hasAccountDetails&&<>
-    <Link to="/address-book" className={accountRow}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><Wallet className="h-4 w-4"/></span><span className="min-w-0 flex-1 text-sm font-semibold text-brand-text">{t("Address book")}</span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/fund-password" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><KeyRound className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Fund password")}</span><span className="min-w-0 break-words text-xs text-brand-text-muted sm:text-right">{t("Set or change")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/kyc" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-cyan/10 text-brand-cyan"><BadgeCheck className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Verification")}</span><span className={`min-w-0 break-words text-xs font-semibold sm:text-right ${normalizeKycStatus(account.kyc?.status)==="verified"?"text-brand-success":normalizeKycStatus(account.kyc?.status)==="rejected"?"text-brand-danger":"text-brand-text-muted"}`}>{kycStatusLabel(normalizeKycStatus(account.kyc?.status),t)}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/settings#two-factor" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal"><ShieldCheck className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Two-factor authentication")}</span><span className={`min-w-0 break-words text-xs font-semibold sm:text-right ${account.twofa_enabled?"text-brand-success":"text-brand-text-muted"}`}>{account.twofa_enabled?t("Enabled"):t("Not enabled")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    <Link to="/settings#login-methods" className={accountRow+" py-1.5"}><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-violet/10 text-brand-violet"><KeyRound className="h-4 w-4"/></span><span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="min-w-0 break-words text-sm font-semibold text-brand-text">{t("Linked sign-in methods")}</span><span className="min-w-0 break-words text-xs font-semibold text-brand-text-secondary sm:text-right">{(account.auth_providers||[]).length?(account.auth_providers||[]).length:t("Not linked")}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted"/></Link>
-    </>}
-   </div>}
-  <div className="account-actions">{links.map(({title,to,icon:Icon})=>{
-   // The support row carries a live unread badge so a reply is never missed.
-   const unread=to==="/support"?supportUnread:0;
-   return <Link key={to} to={to} state={to === "/rewards" ? { from: "/me" } : undefined} className="group flex min-w-0 items-center gap-3 p-4 transition-all duration-200 hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><Icon className="h-5 w-5"/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-brand-text">{t(title)}</span></span>{unread>0?<span className="shrink-0 rounded-full bg-brand-danger px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums" aria-label={t("Unread support replies")}>{unread>99?"99+":unread}</span>:null}<ChevronRight className="h-4 w-4 shrink-0 text-brand-text-muted transition-colors group-hover:text-brand-text"/></Link>;
-  })}</div>
-  {status==="authenticated"?<Button variant="outline" className="w-full border-brand-danger/30 text-brand-danger hover:bg-brand-danger/5 hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>:null}
+  :!signedIn?<section aria-label={t("Sign in to your account")} className="border-b border-brand-border pb-4">
+   <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-w-0 items-center gap-2.5"><LockKeyhole aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-accent"/><p className="font-semibold text-brand-text">{t("Sign in to your account")}</p></div>
+    <div className="flex flex-wrap gap-2"><Button className="min-h-11" type="button" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" variant="outline" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
+   </div>
+  </section>
+  :loading?<p role="status" className="py-2 text-sm text-brand-text-muted">{t("Loading account profile…")}</p>
+  :error?<div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
+   <p role="alert" className="text-sm text-brand-danger">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button>
+  </div>
+  :profile?<div className="flex min-w-0 items-start gap-3 border-b border-brand-border pb-4">
+   <div aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-accent/10 text-base font-bold text-brand-accent">{identity?.charAt(0).toUpperCase()}</div>
+   <div className="min-w-0 flex-1">
+    <p className="text-base font-semibold leading-tight text-brand-text [overflow-wrap:anywhere]">{identity}</p>
+    {username&&email&&username.toLowerCase()!==email.toLowerCase()?<p className="mt-1 text-xs text-brand-text-muted [overflow-wrap:anywhere]">{email}</p>:null}
+    {profile.uid?<div className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-brand-text-muted">
+     <span className="min-w-0 [overflow-wrap:anywhere]">{t("UID")} <span>{profile.uid}</span></span>
+     <button type="button" onClick={()=>void copyUid()} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded px-2 text-xs text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">{uidCopied?<><Check className="h-3 w-3 text-brand-success"/>{t("Copied")}</>:<><Copy className="h-3 w-3"/>{t("Copy")}</>}</button>
+    </div>:null}
+   </div>
+  </div>:null}
+
+  {signedIn?<div className="space-y-4">
+   {/* Keep Orders mounted while account data is loading, failed or retrying. */}
+   <div className="grid grid-cols-1 divide-y divide-brand-border border-b border-brand-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:[&>a]:px-3">
+    <MyAccountRow {...orders}/>
+    <MyAccountRow title="Withdrawal history" to="/withdraw#withdrawal-history" icon={History}/>
+    <MyAccountRow {...support}/>
+   </div>
+   {kyc==="rejected"?<div className="border-b border-brand-border"><MyAccountRow {...verification}/></div>:null}
+   <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-8">
+    {profile?<section aria-label={t("Account security")} className="min-w-0">
+     <h2 className="px-1 text-xs font-semibold text-brand-text-muted">{t("Account security")}</h2>
+     <div className="divide-y divide-brand-border/60">{security.map(link=><MyAccountRow key={link.to} {...link}/>)}</div>
+    </section>:null}
+    <div className={`min-w-0 divide-y divide-brand-border/60 ${profile?"md:pt-4":""}`}>{other.map(link=><MyAccountRow key={link.to} {...link}/>)}</div>
+   </div>
+   <div className="border-t border-brand-border">
+    <Button variant="ghost" className="min-h-11 px-1 text-brand-danger hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>
+   </div>
+  </div>:status!=="loading"?<div className="divide-y divide-brand-border/60">{[support,other[2],orders,other[1],other[3]].map(link=><MyAccountRow key={link.to} {...link}/>)}</div>:null}
  </PageFrame>;
 }
 
@@ -1686,6 +1731,8 @@ export function WithdrawPage(){
  const [historyLoading,setHistoryLoading]=useState(false);
  const [historyError,setHistoryError]=useState("");
  const historyHeadingRef=useRef<HTMLHeadingElement>(null);
+ const historyLinkLocation=useLocation();
+ const visitedHistoryLink=useRef<string|null>(null);
 
  useEffect(()=>{
   const controller=new AbortController();
@@ -1935,6 +1982,15 @@ export function WithdrawPage(){
   heading.focus({preventScroll:true});
   heading.scrollIntoView({block:"start",behavior:"instant"});
  };
+ useEffect(()=>{
+  if(!historyAvailable||historyLinkLocation.hash!=="#withdrawal-history"||visitedHistoryLink.current===historyLinkLocation.key)return;
+  const frame=window.requestAnimationFrame(()=>{
+   if(!historyHeadingRef.current)return;
+   visitedHistoryLink.current=historyLinkLocation.key;
+   goToHistory();
+  });
+  return ()=>window.cancelAnimationFrame(frame);
+ },[historyAvailable,historyLinkLocation.hash,historyLinkLocation.key]);
  return <PageFrame title="Withdraw" tone="assets" backTo="/assets" className="funds-flow-page" stackActionOnMobile action={historyAvailable?<Button type="button" size="sm" variant="outline" className="min-h-11 gap-2 px-2 sm:px-3" aria-controls="withdrawal-history" onClick={goToHistory}><History aria-hidden="true" className="h-4 w-4 shrink-0"/>{t("Withdrawal history")}</Button>:undefined}>
   <div className="mx-auto w-full max-w-3xl space-y-5">
   {loading?<Card className="border-brand-border bg-brand-surface"><CardContent className="p-5 text-sm text-brand-text-muted" role="status">{t("Loading wallet and saved addresses…")}</CardContent></Card>
