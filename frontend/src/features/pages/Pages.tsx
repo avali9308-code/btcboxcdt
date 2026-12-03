@@ -170,7 +170,6 @@ export function MyPage(){
  const other:MyAccountLink[]=[
   {title:"Address book",to:"/address-book",icon:Wallet},
   {title:"Settings",to:"/settings",icon:ShieldCheck},
-  {title:"Trust centre",to:"/trust",icon:ShieldCheck},
   {title:"Referral & Rewards",to:"/rewards",icon:Gift},
  ];
  return <PageFrame title="My account" tone="account" className="my-account-page">
@@ -215,7 +214,7 @@ export function MyPage(){
    <div className="border-t border-brand-border">
     <Button variant="ghost" className="min-h-11 px-1 text-brand-danger hover:text-brand-danger" onClick={()=>void handleSignOut()}>{t("Sign out")}</Button>
    </div>
-  </div>:status!=="loading"?<div className="divide-y divide-brand-border/60">{[support,other[2],orders,other[1],other[3]].map(link=><MyAccountRow key={link.to} {...link}/>)}</div>:null}
+  </div>:status!=="loading"?<div className="divide-y divide-brand-border/60">{[support,orders,other[1],other[2]].map(link=><MyAccountRow key={link.to} {...link}/>)}</div>:null}
  </PageFrame>;
 }
 
@@ -1270,12 +1269,21 @@ export function SupportPage(){
  const requestedBack=(location.state as {from?:string}|null)?.from;
  const supportBackTo=requestedBack==="/home"||requestedBack==="/me"?requestedBack:"/me";
  const {status}=useAuth();
- // The conversation itself lives in features/support/SupportChat so the support
- // module owns its own state, retry contract and API calls.
- return <PageFrame title="Customer support" tone="support" onBack={()=>navigate(supportBackTo, { replace: true })}>
-  <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(360px,.88fr)] lg:gap-5">
-   <SupportFaq />
-   {status==="authenticated"?<SupportChat />:<Card className="self-start overflow-hidden border border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] lg:sticky lg:top-6"><CardHeader className="bg-brand-surface"><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-accent/10 text-brand-accent"><Headset className="h-5 w-5"/></span><div><CardTitle>{t("BTCBOX Help Center")}</CardTitle><CardDescription>{t("Public support information is available without signing in.")}</CardDescription></div></div></CardHeader><CardContent className="space-y-3 text-sm text-brand-text-secondary"><p>{t("For account-specific questions, deposit or withdrawal reviews, and private conversation history, sign in to your BTCBOX account first.")}</p><Button asChild><Link to="/login">{t("Sign in to contact support")}</Link></Button></CardContent></Card>}
+ return <PageFrame title="Customer support" tone="support" className="support-help-page" onBack={()=>navigate(supportBackTo, { replace: true })}>
+  <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)] lg:gap-8">
+   <div className="min-w-0">
+    {status==="authenticated"?<SupportChat />:status==="loading"?<AuthRestoreState />:
+     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border pb-4">
+      <div className="flex min-w-0 items-center gap-2.5"><Headset aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-text-muted"/><h2 className="text-sm font-semibold text-brand-text">{t("Contact support")}</h2></div>
+      <Button asChild size="sm"><Link to="/login">{t("Sign in to contact support")}</Link></Button>
+     </div>}
+   </div>
+   <div className="min-w-0 lg:border-l lg:border-brand-border lg:pl-6">
+    <SupportFaq />
+    <Link to="/trust" state={{from:"/support"}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
+     <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1">{t("Trust centre")}</span><ChevronRight aria-hidden="true" className="h-4 w-4"/>
+    </Link>
+   </div>
   </div>
  </PageFrame>;
 }

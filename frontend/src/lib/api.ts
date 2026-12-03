@@ -1186,15 +1186,17 @@ export async function getSupportFaq(signal?: AbortSignal): Promise<SupportFaqEnt
       method: "GET", credentials: "include", headers: { Accept: "application/json" },
       cache: "no-store", signal,
     });
-    if (!response.ok) return [];
+    if (!response.ok) throw new ApiError("Help articles could not be loaded.", response.status, "SUPPORT_FAQ_UNAVAILABLE");
     const payload = await response.json().catch(() => null) as { ok?: boolean; entries?: SupportFaqEntry[] } | null;
-    if (!payload || payload.ok !== true || !Array.isArray(payload.entries)) return [];
+    if (!payload || payload.ok !== true || !Array.isArray(payload.entries)) {
+      throw new ApiError("Help articles could not be loaded.", 502, "SUPPORT_FAQ_INVALID");
+    }
     return payload.entries.filter((entry): entry is SupportFaqEntry =>
       !!entry && typeof entry.id === "string" && typeof entry.question === "string" && typeof entry.answer === "string"
     );
   } catch (reason) {
-    if (reason instanceof Error && reason.name === "AbortError") throw reason;
-    return [];
+    if (reason instanceof Error && (reason.name === "AbortError" || reason instanceof ApiError)) throw reason;
+    throw new ApiError("Help articles could not be loaded.", 0, "SUPPORT_FAQ_UNAVAILABLE");
   }
 }
 

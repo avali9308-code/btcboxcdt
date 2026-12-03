@@ -438,8 +438,8 @@ test("guest My account prioritizes sign-in and public shortcuts without empty ca
   await expect(main.getByRole("button", { name: "Create account", exact: true })).toBeInViewport();
   await expect(main.getByText(/^(Estimated account value|Security tier|Fee tier|Affiliate Program|Sign in to view)$/)).toHaveCount(0);
   const shortcuts = main.locator('a[href="/support"], a[href="/trust"], a[href="/orders"], a[href="/settings"], a[href="/rewards"]');
-  await expect(shortcuts).toHaveText(["Support", "Trust centre", "Orders", "Settings", "Referral & Rewards"]);
-  await expect(main.getByRole("link", { name: "Trust centre", exact: true })).toBeInViewport();
+  await expect(shortcuts).toHaveText(["Support", "Orders", "Settings", "Referral & Rewards"]);
+  await expect(main.getByRole("link", { name: "Trust centre", exact: true })).toHaveCount(0);
   await expect(main.getByRole("link", { name: "Support", exact: true })).toBeInViewport();
   await expect(main.getByRole("link", { name: "Referral & Rewards" })).toHaveAttribute("href", "/rewards");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -1884,4 +1884,51 @@ test("My account uses a shortened wallet identity without duplicating UID @routi
   await expect(main.getByText("0x1234…1234", { exact:true })).toBeVisible();
   await expect(main.getByText("wallet-fixture-uid", { exact:true })).toBeVisible();
   await expect(main.getByRole("link", { name:/Linked sign-in methods Wallet/ })).toBeVisible();
+});
+
+test("My account leads to distinct support, FAQ, and platform information @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/") && request.method() !== "GET") writes.push(request.url());
+  });
+  await page.route("**/api/support/faq", route => route.fulfill({ json: { ok: true, entries: [{
+    id: "synthetic-help", question: "Synthetic help topic", answer: "Synthetic answer about finding history", order: 1,
+  }] } }));
+  await page.goto("/me");
+  await page.getByRole("main").getByRole("link", { name: "Support", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Customer support", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to contact support" })).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("heading", { name: "Frequently asked questions", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "BTCBOX Help Center", exact: true })).toHaveCount(0);
+  const question = page.getByRole("button", { name: "Synthetic help topic", exact: true });
+  const answer = page.getByText("Synthetic answer about finding history", { exact: true });
+  await expect(question).toHaveAttribute("aria-expanded", "false");
+  await expect(answer).toHaveCount(0);
+  await question.click();
+  await expect(answer).toBeVisible();
+  await page.getByRole("link", { name: "Trust centre", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Trust centre", exact: true })).toBeVisible();
+  for (const href of ["/security", "/transparency", "/fees", "/rules", "/risk"]) {
+    await expect(page.locator(`a[href="${href}"]`).filter({ visible: true })).toHaveCount(1);
+  }
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/support$/);
+  expect(writes).toEqual([]);
+});
+
+test("signed-in support keeps the conversation separate from unavailable public help @routing", async ({ page }, info) => {
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/account", route => route.fulfill({ json: authenticatedAccountFixture }));
+  await page.route("**/api/support/messages", route => route.fulfill({ json: { ok: true, messages: [{
+    id: "not-a-real-message", from: "admin", content: "Synthetic support reply", time: "2026-11-03T00:00:00Z",
+  }] } }));
+  await page.route("**/api/support/faq", route => route.fulfill({ status: 503, json: { ok: false } }));
+  await page.goto("/support");
+  const chat = page.getByRole("region", { name: "Your conversation", exact: true });
+  const help = page.getByRole("region", { name: "Frequently asked questions", exact: true });
+  await expect(chat.getByText("Synthetic support reply", { exact: true })).toBeVisible();
+  await expect(chat.getByRole("textbox")).toBeEnabled();
+  await expect(help.getByRole("alert")).toContainText("Help articles could not be loaded.");
+  expect((await chat.boundingBox())!.y).toBeLessThanOrEqual((await help.boundingBox())!.y);
 });
