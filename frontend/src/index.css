@@ -329,6 +329,72 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .tone-earn { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-support { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .my-account-page { max-width: 64rem; }
+.earn-overview-page { max-width: 75rem; }
+.rewards-overview-page { max-width: 54rem; }
+.reward-gift {
+  display: grid;
+  place-items: center;
+  width: 3.15rem;
+  height: 3.15rem;
+  flex: none;
+  border-radius: .85rem;
+  border: 1px solid rgb(240 185 11 / 18%);
+  background: linear-gradient(145deg, rgb(240 185 11 / 15%), rgb(240 185 11 / 4%));
+  color: var(--color-brand-orange);
+}
+.account-overview {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brand-border) 75%, transparent);
+  background: radial-gradient(ellipse 34rem 11rem at 4rem 0, color-mix(in srgb, var(--color-brand-accent) 8%, transparent), transparent 76%);
+}
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 3.15rem;
+  height: 3.15rem;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--color-brand-accent) 30%, var(--color-brand-border));
+  border-radius: 38%;
+  background: linear-gradient(150deg, #214e43, #142830 84%);
+  color: #baf5e2;
+  font-size: 1.2rem;
+  line-height: 1;
+  font-weight: 700;
+}
+.account-action { border-radius: .65rem; }
+.asset-action-icon {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border-radius: .45rem;
+}
+.asset-action-icon[data-tone="deposit"] { background: color-mix(in srgb, currentColor 12%, transparent); }
+.asset-action-icon[data-tone="withdraw"] { background: rgb(183 189 198 / 8%); color: var(--color-brand-text); }
+.asset-action-icon[data-tone="convert"], [data-account-icon="/withdraw/history"] {
+  background: rgb(114 174 242 / 10%); color: var(--color-brand-cyan);
+}
+.asset-action-icon[data-tone="earn"] { background: rgb(14 203 129 / 10%); color: var(--color-brand-accent); }
+[data-account-icon="/support"] { background: rgb(167 139 250 / 10%); color: var(--color-brand-violet); }
+[data-account-icon="/rewards"] { background: rgb(240 185 11 / 10%); color: var(--color-brand-orange); }
+.my-account-shortcut { border-radius: .65rem; padding: .4rem .55rem; }
+.earn-product-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(min(7rem, 43%), auto);
+  gap: .3rem .65rem;
+  min-width: 0;
+  padding: .85rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-brand-border) 70%, transparent);
+}
+.earn-select[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-brand-accent) 32%, transparent);
+  color: var(--color-brand-accent);
+  background-color: color-mix(in srgb, var(--color-brand-accent) 9%, transparent);
+}
+@media (min-width: 640px) {
+  .account-avatar { width: 3.6rem; height: 3.6rem; font-size: 1.35rem; }
+}
 .support-help-page { max-width: 48rem; }
 .tone-admin { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-home { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }

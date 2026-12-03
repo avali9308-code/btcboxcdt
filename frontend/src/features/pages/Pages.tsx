@@ -10,7 +10,7 @@ import { DEV_ACCOUNT_PLACEHOLDER, DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAc
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { ChartDrawer } from "../trade/ChartDrawer";
 
-import { ArrowUpRight, ArrowDownToLine, ArrowUpFromLine, LockKeyhole, Wallet, ChartNoAxesCombined, ArrowLeftRight, Sprout, BadgeCheck, ShieldCheck, Headset, Columns2, Gift, Rocket } from "lucide-react";
+import { ArrowUpRight, ArrowDownToLine, ArrowUpFromLine, LockKeyhole, Wallet, ChartNoAxesCombined, ArrowLeftRight, Sprout, BadgeCheck, ShieldCheck, Headset, Columns2, Gift, Rocket, UserRound } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
@@ -23,6 +23,7 @@ import { PriceBadge } from "../../components/ui/PriceBadge";
 import { CandlestickSeries, ColorType, createChart, type UTCTimestamp, type IChartApi, type IPriceLine, type ISeriesApi } from "lightweight-charts";
 import { TradeProductNav } from "../trade/TradeProductNav";
 import { MarketPickerDialog } from "../trade/MarketPickerDialog";
+import { normalizeMarketQuery, positiveQuoteTurnover } from "../../lib/marketPairPresentation";
 import { OrderConfirmDialog, type OrderPreview } from "../trade/OrderConfirmDialog";
 import { priceDeviationPct, shouldConfirmOrder } from "../trade/orderConfirmPolicy";
 import { useMarketStreamEvent } from "../../lib/useMarketStreamEvent";
@@ -83,12 +84,13 @@ function conversionFailure(reason: unknown, fallbackKey: string) {
 const myAccountRow = "flex min-h-12 min-w-0 items-center gap-2.5 px-1 py-1.5 transition-colors hover:bg-brand-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-accent/60";
 
 type MyAccountLink = {
- title:string; to:string; icon:typeof Headset; detail?:string; attention?:boolean; unread?:number;
+ title:string; to:string; icon:typeof Headset; detail?:string; attention?:boolean; unread?:number; quick?:boolean;
 };
-function MyAccountRow({title,to,icon:Icon,detail,attention,unread=0}:MyAccountLink){
+function MyAccountRow({title,to,icon:Icon,detail,attention,unread=0,quick=false}:MyAccountLink){
  const {t}=useI18n();
- return <Link to={to} state={to==="/rewards"||to==="/withdraw/history"?{from:"/me"}:undefined} className={myAccountRow}>
-  <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-brand-text-muted"/>
+ const accented=quick||to==="/support"||to==="/rewards";
+ return <Link to={to} state={to==="/rewards"||to==="/withdraw/history"?{from:"/me"}:undefined} className={myAccountRow+(quick?" my-account-shortcut":"")}>
+  <span aria-hidden="true" data-account-icon={accented?to:undefined} className={"grid size-9 shrink-0 place-items-center rounded-[10px] "+(accented?"bg-brand-accent/10 text-brand-accent":"text-brand-text-secondary")}><Icon className="size-[18px]" strokeWidth={1.75}/></span>
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between min-[380px]:gap-2">
    <span className="min-w-0 text-sm font-medium text-brand-text [overflow-wrap:anywhere]">{t(title)}</span>
    {detail?<span className={`min-w-0 text-xs [overflow-wrap:anywhere] min-[380px]:max-w-[43%] min-[380px]:text-right ${attention?"text-brand-warning":"text-brand-text-muted"}`}>{detail}</span>:null}
@@ -150,6 +152,8 @@ export function MyPage(){
  const address=profile?.wallet_address?.trim();
  const walletLabel=address&&address.length>15?`${address.slice(0,6)}…${address.slice(-4)}`:address;
  const identity=profile&&(username||email||walletLabel||profile.uid||"—");
+ const avatarText=Array.from(username||email||"")[0];
+ const avatarInitial=avatarText&&/^[\p{L}\p{N}]$/u.test(avatarText)?Array.from(avatarText.toLocaleUpperCase()).slice(0,2).join(""):null;
  const providers=new Set([...(profile?.auth_providers||[]),...(profile?.linked_identities||[]).map(row=>row.provider)]);
  const methods=[
   ...(providers.has("google")?[t("Google")]:[]),
@@ -174,34 +178,37 @@ export function MyPage(){
  ];
  return <PageFrame title="My account" tone="account" className="my-account-page">
   {status==="loading"?<AuthRestoreState label="Loading account profile…"/>
-  :!signedIn?<section aria-label={t("Sign in to your account")} className="border-b border-brand-border pb-4">
-   <div className="flex flex-wrap items-center justify-between gap-3">
-    <div className="flex min-w-0 items-center gap-2.5"><LockKeyhole aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-accent"/><p className="font-semibold text-brand-text">{t("Sign in to your account")}</p></div>
-    <div className="flex flex-wrap gap-2"><Button className="min-h-11" type="button" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" variant="outline" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
+  :!signedIn?<section aria-label={t("Sign in to your account")} className="account-overview py-4 sm:py-6">
+   <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+    <div className="flex min-w-0 items-center gap-2.5"><span className="account-avatar" aria-hidden="true"><UserRound className="size-6"/></span><p className="text-base font-semibold text-brand-text sm:text-lg">{t("Sign in to your account")}</p></div>
+    <div className="flex w-full flex-wrap gap-2 sm:w-auto"><Button className="account-action grow sm:grow-0" type="button" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" variant="outline" className="account-action grow sm:grow-0" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div>
    </div>
   </section>
   :loading?<p role="status" className="py-2 text-sm text-brand-text-muted">{t("Loading account profile…")}</p>
   :error?<div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
    <p role="alert" className="text-sm text-brand-danger">{t(error)}</p><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button>
   </div>
-  :profile?<div className="flex min-w-0 items-start gap-3 border-b border-brand-border pb-4">
-   <div aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-accent/10 text-base font-bold text-brand-accent">{identity?.charAt(0).toUpperCase()}</div>
+  :profile?<div className="account-overview flex min-w-0 items-start gap-3 py-4 sm:items-center sm:gap-4 sm:py-6">
+   <div aria-hidden="true" className="account-avatar" data-testid="my-account-avatar">{avatarInitial??(address?<Wallet className="size-6"/>:<UserRound className="size-6"/>)}</div>
    <div className="min-w-0 flex-1">
-    <p className="text-base font-semibold leading-tight text-brand-text [overflow-wrap:anywhere]">{identity}</p>
+    <p className="text-lg font-semibold leading-tight tracking-tight text-brand-text [overflow-wrap:anywhere] sm:text-xl">{identity}</p>
     {username&&email&&username.toLowerCase()!==email.toLowerCase()?<p className="mt-1 text-xs text-brand-text-muted [overflow-wrap:anywhere]">{email}</p>:null}
     {profile.uid?<div className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-brand-text-muted">
      <span className="min-w-0 [overflow-wrap:anywhere]">{t("UID")} <span>{profile.uid}</span></span>
-     <button type="button" onClick={()=>void copyUid()} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded px-2 text-xs text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">{uidCopied?<><Check className="h-3 w-3 text-brand-success"/>{t("Copied")}</>:<><Copy className="h-3 w-3"/>{t("Copy")}</>}</button>
+     <Button type="button" variant="ghost" size="icon" className="account-action" onClick={()=>void copyUid()} aria-label={t("Copy")} title={t("Copy")}>
+      {uidCopied?<Check aria-hidden="true" className="size-4 text-brand-success"/>:<Copy aria-hidden="true" className="size-4"/>}
+     </Button>
+     <span role="status" className="sr-only">{uidCopied?t("Copied"):""}</span>
     </div>:null}
    </div>
   </div>:null}
 
   {signedIn?<div className="space-y-4">
    {/* Keep Orders mounted while account data is loading, failed or retrying. */}
-   <div className="grid grid-cols-1 divide-y divide-brand-border border-b border-brand-border sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:[&>a]:px-3">
-    <MyAccountRow {...orders}/>
-    <MyAccountRow title="Withdrawal history" to="/withdraw/history" icon={History}/>
-    <MyAccountRow {...support}/>
+   <div className="grid grid-cols-1 gap-1 border-b border-brand-border/65 pb-3 sm:grid-cols-3 sm:gap-2">
+    <MyAccountRow {...orders} quick/>
+    <MyAccountRow title="Withdrawal history" to="/withdraw/history" icon={History} quick/>
+    <MyAccountRow {...support} quick/>
    </div>
    {kyc==="rejected"?<div className="border-b border-brand-border"><MyAccountRow {...verification}/></div>:null}
    <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-8">
@@ -334,6 +341,23 @@ export function SpotTradingPage(){
  const marketSnapshotStale=!!ticker&&(!serverSnapshotTimestampMs||!Number.isFinite(serverSnapshotTimestampMs)||serverSnapshotTimestampMs<=0||marketClockNow-serverSnapshotTimestampMs>90_000||serverSnapshotTimestampMs-marketClockNow>30_000);
  const tickerIsFallback=!ticker?.source||ticker.source==="demo-preview"||ticker.source==="sample-data";
  const displayTicker=tickerIsFallback||marketSnapshotStale?null:ticker;
+ const desktopPairs=useMemo(()=>{
+  if(compactTrade)return [];
+  const quotes=new Map<string,MarketTicker>();
+  for(const row of marketList){
+   const raw=row.sym.toUpperCase();
+   const key=raw.endsWith("USDT")?raw:raw+"USDT";
+   const age=marketClockNow-Number(row.snapshotTs)*1000;
+   if(!row.source||row.source==="demo-preview"||row.source==="sample-data"||!Number.isFinite(age)||age < -30_000||age > 90_000)continue;
+   quotes.set(key,row);
+  }
+  return pairSymbols.map(pair=>{
+   const quote=quotes.get(pair);
+   return {pair,base:pair.slice(0,-4),quote,turnover:positiveQuoteTurnover(quote?.vol)};
+  }).sort((left,right)=>right.turnover-left.turnover||left.pair.localeCompare(right.pair,"en"));
+ },[compactTrade,marketClockNow,marketList,pairSymbols]);
+ const desktopPairQuery=normalizeMarketQuery(marketFilter);
+
  /**
   * Depth steps this pair can actually use, derived from its price. A 0.01 bucket
   * would merge ARB's 0.1277 book into one row and print a 0.13 best bid. The
@@ -421,7 +445,7 @@ export function SpotTradingPage(){
  useEffect(()=>{
   const controller=new AbortController();
   isPriceManualRef.current=false;
-  setLoading(true);setError("");setSpotPairEnabled(false);setSpotCatalogDegraded(false);setSpotPairRules(null);setTradingStatus(null);setPairSymbols([]);setAvailableBalances({});setOrderType("limit");
+  setLoading(true);setError("");setSpotPairEnabled(false);setSpotCatalogDegraded(false);setSpotPairRules(null);setTradingStatus(null);setPairSymbols([]);setMarketList([]);setAvailableBalances({});setOrderType("limit");
   setTicker(null);setCandles([]);setBook(null);setMarketFeedWarning("");setChartFeedWarning("");setPrice("");
   Promise.allSettled([getSpotMarketPairs(controller.signal),getMarkets(controller.signal),getOrderBook(symbol,controller.signal),getTradingStatus(controller.signal),getOrders(controller.signal),getAccount(controller.signal)]).then(results=>{
    if(controller.signal.aborted)return;
@@ -485,6 +509,7 @@ export function SpotTradingPage(){
     if(cancelled)return;
     let failed=false;
     if(marketResult.status==="fulfilled"){
+     setMarketList(marketResult.value);
      const marketBase=symbol.endsWith("USDT")?symbol.slice(0,-4):symbol;
      const selected=marketResult.value.find(item=>{
      const marketSymbol=item.sym.toUpperCase();
@@ -494,7 +519,7 @@ export function SpotTradingPage(){
       setTicker(selected);
       if(!isPriceManualRef.current && selected.price && selected.source && selected.source!=="demo-preview" && selected.source!=="sample-data"){ setPrice(String(selected.price)); }
      }else{setTicker(null);failed=true;}
-    }else{setTicker(null);failed=true;}
+    }else{setTicker(null);setMarketList([]);failed=true;}
     if(bookResult.status==="fulfilled"){setBook(bookResult.value);if(!bookResult.value)failed=true;}
     else{setBook(null);failed=true;}
     setMarketFeedWarning(failed?t("Market data is temporarily unavailable."):"");
@@ -906,16 +931,16 @@ export function SpotTradingPage(){
       <div className="term-rail-head"><span>{t("Pair")}</span><span className="text-right">{t("Last price")}</span><span className="text-right">24h</span></div>
       <div className="term-rail-list">
        {(()=>{
-        const query=marketFilter.trim().toUpperCase();
-        const rows=marketList.filter(item=>!query||item.sym.toUpperCase().includes(query));
+        const rows=desktopPairs.filter(item=>!desktopPairQuery||item.pair.includes(desktopPairQuery));
         if(!rows.length)return <p className="term-rail-empty">{t("No matching markets.")}</p>;
         return rows.map(item=>{
-         const isActive=item.sym.toUpperCase()===base.toUpperCase();
-         const up=Number(item.chg)>=0;
-         return <button key={item.sym} type="button" className={"term-rail-row"+(isActive?" is-active":"")} aria-current={isActive?"true":undefined} onClick={()=>{if(!isActive)navigate(`/trade/${item.sym}USDT`);}}>
-          <span className="term-rail-pair">{item.sym}<span className="term-rail-quote">/USDT</span></span>
-          <span className="term-rail-price">{amountText(item.price)}</span>
-          <span className={"term-rail-chg "+(up?"text-profit":"text-loss")}>{up?"+":""}{Number(item.chg).toFixed(2)}%</span>
+         const isActive=item.pair===symbol;
+         const change=item.quote?.chg;
+         const up=change!=null&&change>=0;
+         return <button key={item.pair} type="button" className={"term-rail-row"+(isActive?" is-active":"")} aria-current={isActive?"true":undefined} onClick={()=>{if(!isActive)navigate("/trade/"+item.pair);}}>
+          <span className="term-rail-pair">{item.base}<span className="term-rail-quote">/USDT</span></span>
+          <span className="term-rail-price">{item.quote?amountText(item.quote.price):"—"}</span>
+          <span className={"term-rail-chg "+(change==null?"text-brand-text-muted":up?"text-profit":"text-loss")}>{change==null?"—":(up?"+":"")+change.toFixed(2)+"%"}</span>
          </button>;
         });
        })()}
@@ -998,16 +1023,13 @@ export function SpotTradingPage(){
     description={t("Choose a spot trading pair")}
     emptyLabel={pairSymbols.length?t("No matching markets."):t("No spot markets are currently enabled.")}
     activeId={symbol}
-    items={pairSymbols.map(pair=>{
-     const ticker=marketList.find(item=>`${item.sym}USDT`===pair)||marketList.find(item=>item.sym===pair);
-     return {
+    items={desktopPairs.map(({pair,base,quote,turnover})=>({
       id:pair,
-      label:`${pair.replace(/USDT$/,"")}/USDT`,
-      price:ticker?amountText(ticker.price):null,
-      changePct:ticker&&Number.isFinite(Number(ticker.chg))?Number(ticker.chg):null,
-      quoteVolume:ticker?.vol??null,
-     };
-    })}
+      label:base+"/USDT",
+      price:quote?amountText(quote.price):null,
+      changePct:quote&&Number.isFinite(quote.chg)?quote.chg:null,
+      quoteVolume:turnover>0?turnover:null,
+    }))}
     onSelect={(pair)=>navigate(`/trade/${pair}`)}
    />
   </div>
@@ -1625,7 +1647,6 @@ export function EarnPage(){
  const selected=products.find(item=>item.product_id===selectedProduct);
  const activePositions=positions.filter(position=>normalizeEarnStatus(position.status)==="active").length;
  // Signed-out and empty states share one compact notice instead of repeated cards.
- const hasEarnData=products.length>0||positions.length>0;
  const requestIdFor=(key:string)=>requestIds[key]||crypto.randomUUID();
  const number=(value:number|string|null|undefined)=>{if(value===null||value===undefined||value==="")return "—";const n=Number(value);return Number.isFinite(n)?n.toLocaleString(localeTags[language],{maximumFractionDigits:10}):"—";};
  const operate=async(event:FormEvent<HTMLFormElement>)=>{
@@ -1664,20 +1685,35 @@ export function EarnPage(){
    setError(localizedFailure(reason,"Unable to confirm the Earn operation. Check Earn history before retrying."));
   }finally{setBusy(false);}
  };
- return <PageFrame title="Earn" tone="earn" backTo={earnBackTo}>
-  <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-success/10 text-brand-success"><Sprout className="h-4 w-4"/></span><div><p className="text-sm font-semibold text-brand-text">{t("BTCBOX Earn")}</p></div></div></div>
+ return <PageFrame title="Earn" tone="earn" backTo={earnBackTo} className="earn-overview-page">
   {loading?<Card aria-busy={loading} className="border-brand-border bg-brand-surface"><CardContent className="space-y-3 p-5" role="status"><div className="h-4 w-1/3 animate-pulse rounded bg-brand-surface-2"/><div className="grid gap-3 sm:grid-cols-3"><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/><div className="h-20 animate-pulse rounded-xl bg-brand-surface-2"/></div><p className="text-sm text-brand-text-muted">{t("Loading Earn products and positions…")}</p></CardContent></Card>
   :<>
    {signedOut?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-border bg-brand-surface p-4"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-accent/20 bg-brand-accent/10 text-brand-accent"><LockKeyhole className="h-5 w-5"/></span><div className="min-w-0"><p className="text-sm font-semibold text-brand-text">{t("Sign in to view the Earn catalog and your positions.")}</p><p className="mt-0.5 text-xs text-brand-text-muted">{t("Please sign in to view your account data")}</p></div></div><div className="flex shrink-0 items-center gap-2"><Button type="button" size="sm" className="h-10" onClick={()=>openAuthDialog("login")}>{t("Sign in")}</Button><Button type="button" size="sm" variant="outline" className="h-10" onClick={()=>openAuthDialog("register")}>{t("Create account")}</Button></div></div>
    :error?<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-danger/30 bg-brand-surface p-3"><div className="min-w-0 space-y-1" role="alert">{error.split("\n").filter(Boolean).map((line,index)=><p key={`${index}-${line}`} className="text-sm text-brand-danger">{t(line)}</p>)}</div><Button size="sm" variant="outline" onClick={()=>setReload(n=>n+1)}>{t("Try again")}</Button></div>
    :null}
    {actionMessage?<p className="rounded-xl border border-brand-success/30 p-3 text-sm text-brand-success" role="status">{t(actionMessage)}</p>:null}
-   {!signedOut&&hasEarnData?<div className="grid gap-3 sm:grid-cols-3">{products.length>0?<Card className="overflow-hidden border-brand-success/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Available products")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-success">{products.length}</p><p className="mt-1 text-xs text-brand-text-muted">{t("Live catalog entries")}</p></CardContent></Card>:null}{positions.length>0?<Card className="overflow-hidden border-brand-cyan/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("My Earn positions")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-cyan">{positions.length}</p></CardContent></Card>:null}{activePositions>0?<Card className="overflow-hidden border-brand-violet/20 bg-brand-surface"><CardContent className="p-4"><p className="text-xs font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Active positions")}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-brand-violet">{activePositions}</p><p className="mt-1 text-xs text-brand-text-muted">{t("Currently held")}</p></CardContent></Card>:null}</div>:null}
-      {products.length?<section className="space-y-3"><div className="flex items-end justify-between gap-3"><div><h2 className="type-section-title">{t("Available products")}</h2><p className="type-meta mt-1 text-brand-text-muted">{t("Rates and terms returned by the BTCBOX product catalog.")}</p></div><Badge variant="outline" className="border-brand-border">{products.length} {t("products")}</Badge></div>
-    <div className="grid gap-3 sm:grid-cols-2">{products.map(product=><Card key={product.product_id} className="group relative overflow-hidden border-brand-success/20 bg-brand-surface ring-1 ring-brand-success/[0.025] transition-all hover:-translate-y-0.5 hover:border-brand-success/35 hover:shadow-lg hover:shadow-brand-success/[0.04]"><CardContent className="flex h-full flex-col gap-4 p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-success/10 text-brand-success"><Sprout className="h-5 w-5"/></span><div className="min-w-0"><p className="font-semibold text-brand-text">{product.asset}</p><p className="type-meta mt-0.5 text-brand-text-muted">{product.product_type==="demand"?t("Flexible"):t("Fixed term")}</p></div></div><Badge variant="outline" className="shrink-0">{product.product_type==="demand"?t("Flexible"):t("Fixed")}</Badge></div><div className="rounded-xl border border-brand-success/20 bg-brand-surface p-4"><p className="type-meta font-semibold uppercase tracking-[.12em] text-brand-text-muted">{t("Annual rate")}</p><p className="mt-1 font-mono text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums text-brand-success">{number(product.apy_percent)}%<span className="ml-1.5 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t("APY")}</span></p></div><div className="flex flex-wrap items-center justify-between gap-2"><p className="type-meta text-brand-text-muted">{product.term_days===0?t("Withdraw according to flexible-product rules"):`${product.term_days} ${t("days")}`} · {t("Early redemption fee")}: {number(product.early_fee_percent)}%</p><Button size="sm" variant={selectedProduct===product.product_id?"default":"outline"} onClick={()=>setSelectedProduct(product.product_id)}>{selectedProduct===product.product_id?t("Selected"):t("Select")}</Button></div></CardContent></Card>)}</div>
+   {products.length?<section className="space-y-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="type-section-title">{t("Available products")}</h2><span className="type-meta tabular-nums text-brand-text-muted">{products.length} {t("products")}</span></div>
+    <ul className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-6 lg:gap-x-10" data-testid="earn-product-list">
+     {products.map(product=>{
+      const isSelected=selectedProduct===product.product_id;
+      return <li key={product.product_id} className="earn-product-row">
+       <div className="flex min-w-0 items-center gap-2.5">
+        <TokenIcon symbol={product.asset} className="size-9 shrink-0"/>
+        <div className="min-w-0"><p className="font-semibold leading-tight text-brand-text [overflow-wrap:anywhere]">{product.asset}</p><p className="mt-1 text-xs text-brand-text-muted">{product.product_type==="demand"?t("Flexible"):t("Fixed term")}</p></div>
+       </div>
+       <p className="min-w-0 text-right font-mono text-xl font-bold tracking-tight tabular-nums text-brand-accent [overflow-wrap:anywhere] sm:text-2xl" title={t("Annual rate")}>{number(product.apy_percent)}% <span className="font-sans text-[11px] font-semibold tracking-normal text-brand-text-secondary">{t("APY")}</span></p>
+       <p className="min-w-0 text-xs leading-relaxed text-brand-text-muted [overflow-wrap:anywhere]">{product.term_days===0?t("Withdraw according to flexible-product rules"):number(product.term_days)+" "+t("days")} · {t("Early redemption fee")}: {number(product.early_fee_percent)}%</p>
+       <Button type="button" size="sm" variant="outline" className="account-action earn-select min-h-11 justify-self-end" aria-pressed={isSelected} onClick={()=>setSelectedProduct(product.product_id)}>{isSelected?t("Selected"):t("Select")}</Button>
+      </li>;
+     })}
+    </ul>
    </section>:null}
-   {products.length&&actionsEnabled?<Card className="relative overflow-hidden border-brand-accent/25 bg-brand-surface ring-1 ring-brand-accent/[0.04]"><div className="h-1 bg-brand-surface"/><CardHeader className="border-b border-brand-border bg-brand-surface"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-accent/10 text-brand-accent"><ArrowUpRight className="h-4 w-4"/></span><div><CardTitle>{t("Subscribe")}</CardTitle><CardDescription>{t("Your available balance and product limits are validated by the financial database.")}</CardDescription></div></div></CardHeader><CardContent className="p-4 sm:p-6"><form aria-busy={busy} className="space-y-4" onSubmit={operate}><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Product")}</span><select value={selectedProduct} disabled={busy} onChange={e=>setSelectedProduct(e.target.value)} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15">{products.map(product=><option key={product.product_id} value={product.product_id}>{product.asset} · {product.product_type==="demand"?t("Flexible"):`${product.term_days} ${t("days fixed")}`}</option>)}</select></label><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Amount")} ({selected?.asset||""})</span><input inputMode="decimal" value={amount} disabled={busy||!actionsEnabled} onChange={e=>setAmount(e.target.value)} placeholder="0.00" className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" /></label><Button type="submit" className="min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto" disabled={!actionsEnabled||busy||!selected}>{busy?t("Processing…"):t("Subscribe")}</Button></form></CardContent></Card>:null}
-   {positions.length?<section className="space-y-3"><h2 className="type-section-title">{t("My Earn positions")}</h2>
+   {products.length&&actionsEnabled?<section aria-labelledby="earn-subscribe" className="border-t border-brand-border/65 pt-4 sm:pt-5">
+    <h2 id="earn-subscribe" className="type-section-title mb-3">{t("Subscribe")}</h2>
+    <form aria-busy={busy} className="grid items-end gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]" onSubmit={operate}><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Product")}</span><select value={selectedProduct} disabled={busy} onChange={e=>setSelectedProduct(e.target.value)} className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15">{products.map(product=><option key={product.product_id} value={product.product_id}>{product.asset} · {product.product_type==="demand"?t("Flexible"):`${product.term_days} ${t("days fixed")}`}</option>)}</select></label><label className="block space-y-1.5 text-sm"><span className="text-brand-text-muted">{t("Amount")} ({selected?.asset||""})</span><input inputMode="decimal" value={amount} disabled={busy||!actionsEnabled} onChange={e=>setAmount(e.target.value)} placeholder="0.00" className="min-h-12 w-full rounded-xl border border-brand-border bg-brand-surface-2 px-3 py-3 text-brand-text outline-none transition-colors focus:border-brand-violet/60 focus:ring-2 focus:ring-brand-violet/15" /></label><Button type="submit" className="account-action min-h-12 w-full bg-primary text-primary-foreground hover:bg-primary/90 md:w-auto" disabled={!actionsEnabled||busy||!selected}>{busy?t("Processing…"):t("Subscribe")}</Button></form>
+   </section>:null}
+   {positions.length?<section className="space-y-3"><div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="type-section-title">{t("My Earn positions")} <span className="ml-1.5 text-sm font-medium tabular-nums text-brand-text-muted">{positions.length}</span></h2>{activePositions>0?<p className="type-meta tabular-nums text-brand-text-muted">{t("Active positions")}: {activePositions}</p>:null}</div>
     {positions.map(position=><Card key={position.id} className="overflow-hidden border-brand-border bg-brand-surface  transition-colors hover:border-brand-cyan/25"><CardContent className="space-y-3 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{position.product||position.product_id}</p><p className="text-xs text-brand-text-muted">{position.type==="flexible"?t("Flexible"):t("Fixed")} · <span className="font-mono text-sm font-bold text-brand-success">{number(position.apy)}%</span> <span className="font-semibold text-brand-text-secondary">{t("APY")}</span></p></div><Badge variant={earnStatusBadgeVariant(normalizeEarnStatus(position.status))}>{earnStatusLabel(normalizeEarnStatus(position.status), t)}</Badge></div><div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3"><div className="rounded-lg bg-brand-surface-2/70 p-3"><p className="text-xs text-brand-text-muted">{t("Principal")}</p><p className="mt-1 break-all font-semibold tabular-nums">{number(position.amount)}</p></div><div className="rounded-lg bg-brand-success/[0.055] p-3"><p className="text-xs text-brand-text-muted">{t("Estimated interest")}</p><p className="mt-1 break-all font-semibold tabular-nums text-brand-success">{number(position.expected_interest)}</p></div><div className="rounded-lg bg-brand-surface-2/70 p-3"><p className="text-xs text-brand-text-muted">{t("End / maturity")}</p><p className="mt-1 break-all font-semibold">{position.end||"—"}</p></div></div>{normalizeEarnStatus(position.status)==="active"&&actionsEnabled?<Button size="sm" variant="outline" className="min-h-10 border-brand-accent/30 text-brand-accent hover:bg-brand-accent/[0.06]" disabled={busy} onClick={()=>redeem(position)}>{t("Redeem")}</Button>:null}</CardContent></Card>)}
    </section>:null}
      </>}

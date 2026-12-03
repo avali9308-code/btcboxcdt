@@ -1,40 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Star } from "lucide-react";
 import { TokenIcon } from "../../components/ui/TokenIcon";
 import type { MarketTicker } from "../../lib/api";
-import { assetNameLabel } from "../../lib/marketData";
+import { assetNameLabel, getAssetName } from "../../lib/marketData";
 import { useI18n, localeTags } from "../../lib/i18n";
 import { startPublicMarketPolling } from "../../lib/publicMarketPolling";
+import { normalizeMarketQuery, positiveQuoteTurnover } from "../../lib/marketPairPresentation";
 
 type SortKey = "volume" | "change" | "price";
 type MarketFilter = "all" | "hot" | "favorites" | "gainers" | "losers";
 
 const tradeSymbol = (symbol: string) => (symbol.endsWith("USDT") ? symbol : `${symbol}USDT`);
 
-// Human-readable full asset names, shown under the ticker symbol so users see
-// e.g. "Bitcoin" under BTC rather than the raw 24h volume.
-const ASSET_NAMES: Record<string, string> = {
-  BTC: "Bitcoin",
-  ETH: "Ethereum",
-  SOL: "Solana",
-  BNB: "BNB",
-  XRP: "XRP",
-  DOGE: "Dogecoin",
-  ADA: "Cardano",
-  AVAX: "Avalanche",
-  LINK: "Chainlink",
-  DOT: "Polkadot",
-  LTC: "Litecoin",
-  TRX: "TRON",
-  ATOM: "Cosmos",
-  NEAR: "NEAR Protocol",
-  UNI: "Uniswap",
-  BCH: "Bitcoin Cash",
-  ETC: "Ethereum Classic",
-  USDC: "USD Coin",
-  USDT: "Tether USD",
-};
+const MARKET_SEARCH_ID = "market-pair-search";
 
 const fmtPrice = (value: number, locale: string) =>
   new Intl.NumberFormat(locale, {
@@ -80,11 +59,12 @@ function Sparkline({ high, low, price, up }: { high: number; low: number; price:
  * - Mobile drops the 24h-amount column and the chart shortcut; the trade CTA
  *   stays because it is the primary action on a phone.
  */
-function MarketTable({ markets, locale, loading, error, favorites, onToggleFavorite, onOpenChart, sort, onSort }: {
+function MarketTable({ markets, locale, loading, error, emptyMessage, favorites, onToggleFavorite, onOpenChart, sort, onSort }: {
   markets: MarketTicker[];
   locale: string;
   loading: boolean;
   error: string;
+  emptyMessage: string;
   favorites: string[];
   onToggleFavorite: (sym: string) => void;
   onOpenChart: (sym: string) => void;
@@ -117,8 +97,8 @@ function MarketTable({ markets, locale, loading, error, favorites, onToggleFavor
 
   if (markets.length === 0) {
     return (
-      <div className="rounded-xl border border-brand-border bg-brand-surface px-4 py-10 text-center text-[13px] text-brand-text-muted">
-        {t("No market pairs are currently available.")}
+      <div className="border-t border-brand-border/65 px-4 py-8 text-center text-[13px] text-brand-text-muted" role="status">
+        {t(emptyMessage)}
       </div>
     );
   }
@@ -279,12 +259,20 @@ export function MarketsPage() {
   const locale = localeTags[language];
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const urlQuery = searchParams.get("q") || "";
+  const query = searchParams.get("q") || "";
+  const needle = normalizeMarketQuery(query);
+  const {hash} = useLocation();
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (hash === "#"+MARKET_SEARCH_ID) {
+      searchRef.current?.focus({preventScroll:true});
+      searchRef.current?.select();
+    }
+  }, [hash]);
 
   const [markets, setMarkets] = useState<MarketTicker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [query, setQuery] = useState(urlQuery);
   const [filter, setFilter] = useState<MarketFilter>("all");
   const [sort, setSort] = useState<SortKey>("volume");
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -330,9 +318,9 @@ export function MarketsPage() {
   ];
 
   const visibleMarkets = useMemo(() => {
-    const needle = query.trim().toUpperCase();
     const rows = markets.filter((market) => {
-      if (needle && !market.sym.toUpperCase().includes(needle)) return false;
+      if (needle && ![tradeSymbol(market.sym), getAssetName(market.sym), assetNameLabel(market.sym,t)]
+        .some(value => normalizeMarketQuery(value).includes(needle))) return false;
       if (filter === "favorites") return favorites.includes(market.sym);
       if (filter === "gainers") return market.chg > 0;
       if (filter === "losers") return market.chg < 0;
@@ -341,9 +329,9 @@ export function MarketsPage() {
     return [...rows].sort((a, b) => {
       if (sort === "change") return b.chg - a.chg;
       if (sort === "price") return b.price - a.price;
-      return Number(b.vol) - Number(a.vol);
+      return positiveQuoteTurnover(b.vol) - positiveQuoteTurnover(a.vol);
     });
-  }, [markets, query, filter, favorites, sort]);
+  }, [markets, needle, filter, favorites, sort, t]);
 
 
   return (
@@ -364,20 +352,28 @@ export function MarketsPage() {
 
       {/* Toolbar: search + filter chips + sort. Single hairline row, no card chrome. */}
       <div className="flex flex-col gap-2">
-        <label className="relative block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-text-muted" />
+        <div role="search" aria-label={t("Markets")} className="relative w-full max-w-[26rem]">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-text-muted" />
           <input
+            ref={searchRef}
+            id={MARKET_SEARCH_ID}
+            type="search"
             value={query}
+            maxLength={80}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(event) => {
               const value = event.target.value;
-              setQuery(value);
-              setSearchParams(value ? { q: value } : {}, { replace: true });
+              const next = new URLSearchParams(searchParams);
+              if (value) next.set("q",value);
+              else next.delete("q");
+              setSearchParams(next, { replace: true });
             }}
-            aria-label={t("Search")}
-            placeholder={t("Search")}
-            className="h-11 w-full min-w-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] pl-9 pr-3 text-[13px] text-brand-text placeholder:text-brand-text-muted transition-colors duration-200 focus:border-brand-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30"
+            aria-label={t("Search symbol")}
+            placeholder={t("Search symbol")}
+            className="h-11 w-full min-w-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 pl-9 pr-3 text-[13px] text-brand-text placeholder:text-brand-text-muted transition-colors duration-200 focus:border-brand-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30"
           />
-        </label>
+        </div>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="group" aria-label={t("Spot markets")}>
             {filters.map(([key, label]) => (
@@ -414,6 +410,7 @@ export function MarketsPage() {
         locale={locale}
         loading={loading}
         error={error}
+        emptyMessage={needle || (filter !== "all" && markets.length) ? "No matching markets." : "No market pairs are currently available."}
         favorites={favorites}
         onToggleFavorite={toggleFavorite}
         onOpenChart={(sym) => navigate(`/chart/${tradeSymbol(sym)}`)}

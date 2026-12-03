@@ -80,3 +80,50 @@ for (const route of ["/home", "/markets"]) {
     }
   });
 }
+
+test("pair search lives in Markets and supports symbols, full pairs, and deep links",async ({page},info)=>{
+  await page.route("**/api/market",route=>{
+    const ts=Math.floor(Date.now()/1000);
+    return route.fulfill({json:{ok:true,
+      markets:[
+        {sym:"BTC",price:65000,chg:1,high:66000,low:64000,vol:"1200",source:"provider"},
+        {sym:"ETH",price:3700,chg:-1,high:3800,low:3600,vol:"1000",source:"provider"},
+      ],
+      data:{BTC:{ts,source:"provider"},ETH:{ts,source:"provider"}},
+    }});
+  });
+  await page.route("**/api/kline?**",route=>route.fulfill({json:{ok:true,klines:[]}}));
+  await page.goto("/home");
+  const header=page.getByRole("banner");
+  await expect(header.getByRole("searchbox")).toHaveCount(0);
+  const mobile=info.project.name==="mobile-chromium";
+  if(mobile) {
+    await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Markets",exact:true}).click();
+  } else {
+    await expect(header.getByRole("link",{name:"Markets",exact:true})).toHaveAttribute("href","/markets");
+    await page.keyboard.press("Control+k");
+  }
+  const main=page.getByTestId("public-market-page");
+  const search=main.getByRole("searchbox",{name:"Search symbol"});
+  await expect(search).toBeVisible();
+  if(!mobile)await expect(search).toBeFocused();
+  const btc=main.locator('a[href="/trade/BTCUSDT"]:visible');
+  const eth=main.locator('a[href="/trade/ETHUSDT"]:visible');
+  await expect(btc.first()).toBeVisible();
+  await expect(eth.first()).toBeVisible();
+  for(const value of ["btc/usdt","btc-usdt","ＢＴＣ／ＵＳＤＴ","Bitcoin"]){
+    await search.fill(value);
+    await expect(btc.first()).toBeVisible();
+    await expect(eth).toHaveCount(0);
+  }
+  await search.fill("not-a-pair");
+  await expect(main.getByText("No matching markets.",{exact:true})).toBeVisible();
+  await expect(main.getByText("No market pairs are currently available.",{exact:true})).toHaveCount(0);
+  await expect(main.getByText("Live market",{exact:true})).toBeVisible();
+  await search.fill("");
+  await expect(eth.first()).toBeVisible();
+  await page.goto("/markets?q=eth%2Fusdt");
+  await expect(search).toHaveValue("eth/usdt");
+  await expect(eth.first()).toBeVisible();
+  await expect(btc).toHaveCount(0);
+});
