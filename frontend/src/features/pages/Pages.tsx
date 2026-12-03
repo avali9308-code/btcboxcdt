@@ -205,13 +205,13 @@ export function MyPage(){
 
   {signedIn?<div className="space-y-4">
    {/* Keep Orders mounted while account data is loading, failed or retrying. */}
-   <div className="grid grid-cols-1 gap-1 border-b border-brand-border/65 pb-3 sm:grid-cols-3 sm:gap-2">
+   <div className="my-account-shortcuts grid grid-cols-1 gap-1 border-y border-brand-border/65 py-1 sm:grid-cols-3 sm:gap-2 sm:px-2 sm:py-2">
     <MyAccountRow {...orders} quick/>
     <MyAccountRow title="Withdrawal history" to="/withdraw/history" icon={History} quick/>
     <MyAccountRow {...support} quick/>
    </div>
    {kyc==="rejected"?<div className="border-b border-brand-border"><MyAccountRow {...verification}/></div>:null}
-   <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-8">
+   <div className="grid min-w-0 gap-4 md:grid-cols-2 md:gap-10">
     {profile?<section aria-label={t("Account security")} className="min-w-0">
      <h2 className="px-1 text-xs font-semibold text-brand-text-muted">{t("Account security")}</h2>
      <div className="divide-y divide-brand-border/60">{security.map(link=><MyAccountRow key={link.to} {...link}/>)}</div>

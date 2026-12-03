@@ -26,29 +26,10 @@ const fmtChange = (value: number, locale: string) =>
 
 const FAVORITES_KEY = "btcbox.market-favorites";
 
-/**
- * Deterministic micro-sparkline from a ticker's real 24h high/low/price. Values
- * are normalized into a stable 5-point polyline so the desktop row has a
- * live-feel trend without fabricating history.
- */
-function Sparkline({ high, low, price, up }: { high: number; low: number; price: number; up: boolean }) {
-  const points = useMemo(() => {
-    if (!Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(price) || high <= low) {
-      return "0,8 12,8 24,8 36,8 48,8";
-    }
-    const range = high - low;
-    const y = (v: number) => 14 - Math.max(1, Math.min(13, ((v - low) / range) * 12 + 1));
-    const mid = (high + low) / 2;
-    const seq = [low, low + range * 0.35, mid, high - range * 0.25, price];
-    return seq.map((v: number, i: number) => `${i * 12},${y(v).toFixed(1)}`).join(" ");
-  }, [high, low, price]);
-  const color = up ? "var(--color-brand-accent)" : "var(--color-brand-danger)";
-  return (
-    <svg viewBox="0 0 48 16" className="h-4 w-12 shrink-0" aria-hidden="true" preserveAspectRatio="none">
-      <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const fmtTurnover = (raw: string, locale: string) => {
+  const amount = positiveQuoteTurnover(raw);
+  return amount > 0 ? new Intl.NumberFormat(locale, { notation:"compact", maximumFractionDigits:2 }).format(amount) : "—";
+};
 
 /**
  * High-density professional data table.
@@ -105,10 +86,10 @@ function MarketTable({ markets, locale, loading, error, emptyMessage, favorites,
 
   return (
     <>
-      <div className="-mx-4 overflow-hidden rounded-none border-y border-white/[0.08] bg-brand-surface shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] sm:-mx-5 md:mx-0 md:rounded-xl md:border md:border-white/[0.08]">
+      <div className="-mx-4 overflow-hidden border-y border-brand-border/70 sm:-mx-5 md:mx-0 md:rounded-xl md:border">
       {/* Mobile: compact 3-column list — name+volume / price / change badge. */}
       <div className="md:hidden">
-        <div className="flex items-center gap-2 border-b border-brand-border px-3 py-2 text-[10px] font-medium uppercase tracking-wide text-brand-text-muted">
+        <div className="flex items-center gap-2 border-b border-brand-border/70 bg-brand-surface-2/70 px-4 py-2.5 text-[11px] font-medium text-brand-text-secondary">
           <span className="min-w-0 flex-1">{t("Pair")}</span>
           <span className="w-[94px] text-right">{t("Last price")}</span>
           <span className="w-[72px] text-right">{t("24h change")}</span>
@@ -117,9 +98,9 @@ function MarketTable({ markets, locale, loading, error, emptyMessage, favorites,
           const up = market.chg >= 0;
           const isFavorite = favorites.includes(market.sym);
           return (
-            <div key={market.sym} className="flex min-w-0 items-center gap-2 border-b border-brand-border-subtle px-3 py-3 last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-hover/50">
+            <div key={market.sym} className="flex min-h-16 min-w-0 items-center gap-2 border-b border-brand-border/50 px-4 py-2 last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-2">
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Link to={`/trade/${tradeSymbol(market.sym)}`} className="flex min-w-0 items-center gap-2">
+                <Link to={`/trade/${tradeSymbol(market.sym)}`} className="flex min-h-11 min-w-0 items-center gap-2">
                   <TokenIcon symbol={market.sym} className="h-7 w-7 shrink-0" />
                   <span className="min-w-0">
                     <span className="flex items-baseline gap-1 min-w-0">
@@ -157,22 +138,24 @@ function MarketTable({ markets, locale, loading, error, emptyMessage, favorites,
       {/* Desktop: fixed-column table. */}
       <table className="hidden w-full table-fixed border-collapse md:table">
         <thead>
-          <tr className="border-b border-brand-border text-xs font-medium text-brand-text-muted">
-            <th scope="col" className="w-[24%] px-3 py-2 text-left font-medium">{t("Pair")}</th>
-            <th scope="col" className="w-[15%] px-1 py-2 text-right font-medium">
+          <tr className="border-b border-brand-border/70 bg-brand-surface-2 text-xs font-medium text-brand-text-secondary">
+            <th scope="col" className="w-[23%] px-3 py-2 text-left font-medium">{t("Pair")}</th>
+            <th scope="col" className="w-[16%] px-1 py-2 text-right font-medium">
               <button type="button" onClick={() => onSort("price")} className={`inline-flex items-center gap-1 transition-colors duration-200 hover:text-brand-text ${sort === "price" ? "text-brand-accent" : ""}`}>
                 {t("Last price")}
               </button>
             </th>
-            <th scope="col" className="w-[14%] px-3 py-2 text-right font-medium">
+            <th scope="col" className="w-[12%] px-3 py-2 text-right font-medium">
               <button type="button" onClick={() => onSort("change")} className={`inline-flex items-center gap-1 transition-colors duration-200 hover:text-brand-text ${sort === "change" ? "text-brand-accent" : ""}`}>
                 {t("24h change")}
               </button>
             </th>
-            <th scope="col" className="w-[16%] px-3 py-2 text-right font-medium">{t("24h high")}</th>
-            <th scope="col" className="w-[16%] px-3 py-2 text-right font-medium">{t("24h low")}</th>
-            <th scope="col" className="w-[15%] px-3 py-2 text-right font-medium">{t("Trending")}</th>
-            <th scope="col" className="w-[14%] px-3 py-2 text-right font-medium">{t("Action")}</th>
+            <th scope="col" className="w-[11%] px-3 py-2 text-right font-medium">{t("24h high")}</th>
+            <th scope="col" className="w-[11%] px-3 py-2 text-right font-medium">{t("24h low")}</th>
+            <th scope="col" aria-sort={sort==="volume"?"descending":"none"} className="w-[14%] px-3 py-2 text-right font-medium">
+              <button type="button" onClick={() => onSort("volume")} className={sort==="volume"?"text-brand-accent":"hover:text-brand-text"}>{t("24h turnover (USDT)")}</button>
+            </th>
+            <th scope="col" className="w-[13%] px-3 py-2 text-right font-medium">{t("Action")}</th>
           </tr>
         </thead>
         <tbody>
@@ -180,7 +163,7 @@ function MarketTable({ markets, locale, loading, error, emptyMessage, favorites,
             const up = market.chg >= 0;
             const isFavorite = favorites.includes(market.sym);
             return (
-              <tr key={market.sym} className="border-b border-brand-border-subtle last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-hover/50">
+              <tr key={market.sym} className="border-b border-brand-border/50 last:border-b-0 transition-colors duration-200 hover:bg-brand-surface-2">
                 <td className="px-3 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <TokenIcon symbol={market.sym} className="h-5 w-5 shrink-0" />
@@ -216,10 +199,8 @@ function MarketTable({ markets, locale, loading, error, emptyMessage, favorites,
                 <td className="px-3 py-2.5 text-right">
                   <span className="font-mono text-[12px] tabular-nums text-brand-text-secondary">{fmtPrice(market.low, locale)}</span>
                 </td>
-                <td className="px-3 py-2.5">
-                  <div className="flex justify-end">
-                    <Sparkline high={market.high} low={market.low} price={market.price} up={up} />
-                  </div>
+                <td className="px-3 py-2.5 text-right">
+                  <span className="font-mono text-xs tabular-nums text-brand-text-secondary">{fmtTurnover(market.vol,locale)}</span>
                 </td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center justify-end gap-1">
@@ -273,6 +254,7 @@ export function MarketsPage() {
   const [markets, setMarkets] = useState<MarketTicker[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [refreshKey,setRefreshKey] = useState(0);
   const [filter, setFilter] = useState<MarketFilter>("all");
   const [sort, setSort] = useState<SortKey>("volume");
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -299,7 +281,7 @@ export function MarketsPage() {
         : "Market data is temporarily unavailable. Please try again shortly.");
       setLoading(false);
     },
-  ), []);
+  ), [refreshKey]);
 
   const toggleFavorite = (sym: string) => {
     setFavorites((current) => {
@@ -335,19 +317,18 @@ export function MarketsPage() {
 
 
   return (
-    <div data-testid="public-market-page" className="tone-markets relative mx-auto flex w-full min-w-0 flex-col gap-3 p-4 sm:p-5">
-      {/* Ambient multi-layer glow (subtle, top-right, non-interactive). */}
-      <div aria-hidden="true" className="pointer-events-none absolute -top-20 right-0 h-72 w-72 rounded-full bg-brand-accent/10 blur-[90px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute -top-8 right-10 h-36 w-36 rounded-full bg-brand-accent/20 blur-[45px]" />
-      <header className="relative flex min-w-0 items-center justify-between gap-3">
-        <h1 className="min-w-0 truncate text-[17px] font-semibold leading-tight text-brand-text">{t("Markets")}</h1>
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-brand-text-muted">
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${error ? "bg-brand-danger" : loading ? "bg-brand-text-disabled" : "bg-brand-accent animate-pulse"}`}
-          />
-          {error ? t("Market unavailable") : loading ? t("Connecting") : t("Live market")}
-        </span>
+    <div data-testid="public-market-page" className="tone-market relative mx-auto flex w-full min-w-0 flex-col gap-3 p-4 sm:p-5">
+      <header className="flex min-w-0 items-center justify-between gap-3 pb-1">
+        <h1 className="min-w-0 truncate text-xl font-semibold leading-tight text-brand-text sm:text-2xl">{t("Markets")}</h1>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span role="status" className="flex items-center gap-1.5 text-[11px] font-medium text-brand-text-secondary">
+            <span aria-hidden="true" className={"size-2 rounded-full "+(error?"bg-brand-danger":loading?"bg-brand-info market-connecting-dot":"bg-brand-accent")}/>
+            {error ? t("Market unavailable") : loading ? t("Connecting") : t("Live market")}
+          </span>
+          {error?<button type="button" className="min-h-11 rounded-lg border border-brand-border px-2.5 text-xs font-semibold text-brand-text hover:bg-brand-surface-2 focus-visible:outline-brand-accent" onClick={()=>{
+            setError("");setMarkets([]);setLoading(true);setRefreshKey(value=>value+1);
+          }}>{t("Retry")}</button>:null}
+        </div>
       </header>
 
       {/* Toolbar: search + filter chips + sort. Single hairline row, no card chrome. */}
@@ -382,7 +363,7 @@ export function MarketsPage() {
                 type="button"
                 aria-pressed={filter === key}
                 onClick={() => { setFilter(key); if (key === "hot") setSort("volume"); if (key === "gainers" || key === "losers") setSort("change"); }}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                className={`shrink-0 rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
                   filter === key
                     ? "border-brand-accent/50 bg-brand-accent/15 text-brand-accent"
                     : "border-transparent text-brand-text-muted hover:text-brand-text"
@@ -396,9 +377,9 @@ export function MarketsPage() {
             value={sort}
             onChange={(event) => setSort(event.target.value as SortKey)}
             aria-label={t("Sort by")}
-            className="h-9 w-full shrink-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 px-2.5 text-[11px] text-brand-text outline-none transition-colors duration-200 hover:border-brand-accent/40 focus:border-brand-accent/50 sm:w-[132px]"
+            className="h-10 w-full shrink-0 rounded-xl border border-white/[0.08] bg-brand-surface-2 px-2.5 text-[11px] text-brand-text outline-none transition-colors duration-200 hover:border-brand-accent/40 focus:border-brand-accent/50 sm:w-[166px]"
           >
-            <option value="volume">{t("24h volume")}</option>
+            <option value="volume">{t("24h turnover (USDT)")}</option>
             <option value="change">{t("24h change")}</option>
             <option value="price">{t("Last price")}</option>
           </select>

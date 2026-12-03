@@ -605,7 +605,9 @@ test("authenticated assets page renders only the mocked account balances", async
   const balances = page.getByTestId("asset-balance-list");
   await expect(balances.getByText("125.50", { exact: true })).toBeVisible();
   await expect(balances.getByText("In orders: 10.00", { exact: true })).toBeVisible();
-  await expect(balances.getByText("USDT", { exact: true })).toBeVisible();
+  await expect(balances.getByRole("paragraph").filter({hasText:/^USDT$/})).toBeVisible();
+  await expect(balances.locator('a[href="/trade/USDTUSDT"]')).toHaveCount(0);
+  await expect(balances.locator('a[href="/trade/BTCUSDT"]')).toBeVisible();
   await expect(balances.getByText("0.002", { exact: true })).toBeVisible();
   await expect(balances.getByText("125.50 USDT", { exact: true })).toBeVisible();
   await expect(total.getByText("—", { exact: true })).toBeVisible();
@@ -642,8 +644,8 @@ test("asset privacy hides the total and every row amount through a tab refresh @
     await expect(balances.getByText("In orders: ****", { exact: true })).toHaveCount(2);
     const text = await page.getByRole("main").textContent();
     for (const amount of rawAmounts) expect(text).not.toContain(amount);
-    await expect(balances.getByText("BTC", { exact: true })).toBeVisible();
-    await expect(balances.getByRole("link", { name: "Trade", exact: true })).toHaveCount(2);
+    await expect(balances.getByRole("paragraph").filter({hasText:/^BTC$/})).toBeVisible();
+    await expect(balances.getByRole("link", { name: "Trade", exact: true })).toHaveCount(1);
     await expect(total.getByRole("link", { name: "Withdraw", exact: true })).toHaveAttribute("href", "/withdraw");
   }
 

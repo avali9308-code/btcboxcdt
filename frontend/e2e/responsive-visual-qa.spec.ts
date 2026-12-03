@@ -424,7 +424,7 @@ async function assertPageAtWidth(
     const list = page.getByTestId("asset-balance-list");
     await expect(list).toBeVisible();
     await expect(list.locator(":scope > div > div")).toHaveCount(3);
-    for (const coin of ["BTC", "ETH", "USDT"]) await expect(list.getByText(coin, { exact: true })).toBeVisible();
+    for (const coin of ["BTC", "ETH", "USDT"]) await expect(list.getByRole("paragraph").filter({ hasText: new RegExp("^"+coin+"$") })).toBeVisible();
     const actions = page.getByTestId("asset-primary-actions");
     await expect(actions).toBeVisible();
     const actionMetrics = await actions.evaluate((element) => {

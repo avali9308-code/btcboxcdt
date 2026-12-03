@@ -328,6 +328,9 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .tone-orders { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-earn { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
 .tone-support { --page-accent: #21C7A8; --page-accent-soft: rgba(33,199,168,.08); }
+/* Keep motion for connection or loading, not persistent decoration. */
+.market-connecting-dot { animation: market-connecting-breath 1.8s ease-in-out 3; }
+@keyframes market-connecting-breath { 50% { opacity: .45; box-shadow: 0 0 0 3px rgb(114 174 242 / 16%); } }
 .my-account-page { max-width: 64rem; }
 .earn-overview-page { max-width: 75rem; }
 .rewards-overview-page { max-width: 54rem; }
@@ -378,6 +381,13 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 [data-account-icon="/support"] { background: rgb(167 139 250 / 10%); color: var(--color-brand-violet); }
 [data-account-icon="/rewards"] { background: rgb(240 185 11 / 10%); color: var(--color-brand-orange); }
 .my-account-shortcut { border-radius: .65rem; padding: .4rem .55rem; }
+.my-account-shortcuts {
+  background: linear-gradient(90deg, rgb(14 203 129 / 4%), rgb(114 174 242 / 3%));
+}
+.asset-overview {
+  background: radial-gradient(ellipse 36rem 14rem at 10rem 0, rgb(14 203 129 / 9%), transparent 78%),
+    linear-gradient(90deg, rgb(18 22 28 / 70%), transparent 86%);
+}
 .earn-product-row {
   display: grid;
   align-items: center;

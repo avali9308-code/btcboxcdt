@@ -148,7 +148,7 @@ export function AssetsPage() {
           gone, so surfacing "Sign in to view your assets." as a red alert would
           be misleading. Real service errors still show. */}
       {error && (authenticated || !DEV_OPEN_ACCOUNT_PAGES) && <Card className="border-brand-danger/25 bg-brand-danger/[0.045]"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="type-body-compact text-brand-danger" role="alert">{t(error)}</p>{signedOut && <Button asChild size="sm"><Link to="/login">{t("Sign in")}</Link></Button>}</CardContent></Card>}
-      <section aria-labelledby="asset-estimated-total" className="account-overview grid min-w-0 gap-4 py-4 sm:gap-5 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,32rem)] lg:items-end">
+      <section aria-labelledby="asset-estimated-total" className="account-overview asset-overview grid min-w-0 gap-4 px-2 py-4 sm:gap-5 sm:px-4 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,32rem)] lg:items-end">
         <div className="min-w-0">
           <div className="flex items-center gap-1">
             <p id="asset-estimated-total" className="text-sm font-medium text-brand-text-secondary">{t("Estimated total value")}</p>
@@ -184,7 +184,7 @@ export function AssetsPage() {
             const coinName = COIN_NAMES[coin];
             return (
               <div key={coin} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-1 py-3.5 transition-colors hover:bg-white/[0.025] sm:items-center sm:gap-x-5">
-                <div className="col-span-2 flex min-w-0 items-start gap-2.5 sm:col-span-1 sm:items-center sm:gap-3">
+                <div className="col-span-2 flex min-w-0 items-start gap-2.5 sm:col-span-1 sm:w-full sm:max-w-[43rem] sm:items-center sm:gap-3">
                   <TokenIcon symbol={coin} className="h-9 w-9 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-brand-text">{coin}</p>
@@ -200,9 +200,9 @@ export function AssetsPage() {
                   {/* Earn is a first-level entry in the card above and in the global
                       navigation. Repeating it on every asset row split the same
                       action across three places, so each row keeps only Trade. */}
-                  <Link to={`/trade/${coin}USDT`} className="account-action inline-flex min-h-11 items-center gap-1.5 px-2.5 text-xs font-semibold text-brand-text-secondary transition-colors hover:bg-white/[0.045] hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">
+                  {coin!=="USDT"?<Link to={`/trade/${coin}USDT`} className="account-action inline-flex min-h-11 items-center gap-1.5 px-2.5 text-xs font-semibold text-brand-text-secondary transition-colors hover:bg-white/[0.045] hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">
                     {t("Trade")} <ArrowUpRight aria-hidden="true" className="size-3.5"/>
-                  </Link>
+                  </Link>:null}
                 </div>
               </div>
             );
