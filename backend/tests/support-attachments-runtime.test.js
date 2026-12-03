@@ -19,8 +19,8 @@ const otherUid = 'fixture-customer-b';
 
 function setup(options = {}) {
   const env = {
-    CONTEXT: 'dev', SUPABASE_URL: 'https://isolated.fixture.test',
-    SUPABASE_SECRET_KEY: 'server-only-fixture',
+    CONTEXT: 'dev', SUPABASE_URL: options.storage?.origin || 'https://isolated.fixture.test',
+    SUPABASE_SECRET_KEY: options.storage?.serviceKey || 'server-only-fixture',
     BTCBOX_SUPPORT_ATTACHMENTS_ENABLED: options.disabled ? '0' : '1',
   };
   let state = {
@@ -52,8 +52,9 @@ function setup(options = {}) {
     const storagePrefix = '/storage/v1/';
     assert.ok(url.pathname.startsWith(storagePrefix), 'unexpected mocked upstream call');
     storage.push([init.method, url.pathname]);
-    assert.equal(init.headers.Authorization, 'Bearer server-only-fixture');
+    assert.equal(init.headers.Authorization, 'Bearer ' + env.SUPABASE_SECRET_KEY);
     assert.equal(init.redirect, 'error');
+    if (options.storage) return fetch(url, init);
     if (url.pathname === storagePrefix + 'bucket/support-attachments') {
       return Response.json({
         id: 'support-attachments', public: !!options.publicBucket, file_size_limit: SUPPORT_ATTACHMENT_MAX_BYTES,
@@ -176,4 +177,71 @@ test('image uploads are bounded per account without disabling text', async () =>
   assert.equal((await fx.run('support/chat', { session: 'owner', body: { request_id, attachment } })).status, 429);
   assert.equal((await fx.run('support/chat', { session: 'owner', body: { request_id, content: 'Hi' } })).status, 200);
   assert.equal(fx.storage.length, 0);
+});
+
+const localStorageUrl = process.env.BTCBOX_TEST_SUPPORT_STORAGE_URL;
+test('local Supabase stores support images privately and never blocks text chat', { skip: !localStorageUrl }, async t => {
+  const local = new URL(localStorageUrl);
+  assert.equal(local.protocol, 'http:');
+  assert.equal(local.hostname, '127.0.0.1', 'only a disposable loopback stack is allowed');
+  assert.equal(local.href, local.origin + '/');
+  const serviceKey = process.env.BTCBOX_TEST_SUPPORT_SERVICE_KEY;
+  const anonKey = process.env.BTCBOX_TEST_SUPPORT_ANON_KEY;
+  const userJwt = process.env.BTCBOX_TEST_SUPPORT_AUTHENTICATED_JWT;
+  assert.ok(serviceKey && anonKey && userJwt, 'local test credentials are required');
+  assert.notEqual(serviceKey, anonKey);
+  assert.notEqual(serviceKey, userJwt);
+  const storage = { origin: local.origin, serviceKey };
+  const fx = setup({ storage });
+  assert.equal((await fx.run('support/messages', { session: 'owner' })).body.attachment_upload_enabled, true);
+  const firstText = await fx.run('support/chat', { session: 'owner', body: { request_id: 'fixture-text-before', content: 'Local test message' } });
+  assert.equal(firstText.status, 200);
+
+  const uploaded = await fx.run('support/chat', { session: 'owner', body: { request_id, attachment } });
+  assert.equal(uploaded.status, 200);
+  const query = { message_id: uploaded.body.message_id };
+  const key = fx.state.users[ownerUid].support_messages.find(row => row.id === query.message_id).attachment.object_key;
+  const base = local.origin + '/storage/v1';
+  const objectUrl = base + '/object/authenticated/support-attachments/' + key;
+  const request = (url, credentials, init = {}) => fetch(url, {
+    ...init, headers: { apikey: credentials.key, Authorization: 'Bearer ' + credentials.jwt, ...init.headers },
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  t.after(async () => {
+    const removed = await request(base + '/object/support-attachments', { key: serviceKey, jwt: serviceKey }, {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [key] }),
+    });
+    assert.ok(removed.ok, 'the synthetic object is removed after testing');
+  });
+  const owner = await fx.run('support/attachment', { session: 'owner', query });
+  const staff = await fx.run('admin/support/attachment', { staff: 'staff', query: { ...query, uid: ownerUid } });
+  for (const result of [owner, staff]) {
+    assert.equal(result.status, 200);
+    assert.equal(result.body.attachment.data_base64, png);
+    assert.equal(result.headers['Cache-Control'], 'private, no-store');
+  }
+  const unauthenticated = await fx.run('support/attachment', { query });
+  const otherCustomer = await fx.run('support/attachment', { session: 'other', query: { ...query, uid: ownerUid } });
+  const restrictedStaff = await fx.run('admin/support/attachment', { staff: 'users-only', query: { ...query, uid: ownerUid } });
+  assert.deepEqual([unauthenticated.status, otherCustomer.status, restrictedStaff.status], [401, 404, 403]);
+
+  const publicRead = await fetch(base + '/object/public/support-attachments/' + key, {
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  assert.ok([400, 401, 403, 404].includes(publicRead.status), 'no public URL can serve the synthetic object');
+  for (const jwt of [anonKey, userJwt]) {
+    const credentials = { key: anonKey, jwt };
+    const denied = await request(objectUrl, credentials);
+    assert.ok([400, 403, 404].includes(denied.status), 'direct Storage reads are denied to regular roles');
+    assert.match(await denied.text(), /not found|permission denied|access denied|forbidden/i);
+    const blockedUpload = await request(base + '/object/support-attachments/' + key, credentials, {
+      method: 'POST', headers: { 'Content-Type': 'image/png', 'x-upsert': 'true' }, body: Buffer.from(png, 'base64'),
+    });
+    assert.ok([400, 403, 404].includes(blockedUpload.status), 'direct Storage writes are denied to regular roles');
+    assert.match(await blockedUpload.text(), /row-level security|permission denied|access denied|forbidden/i);
+  }
+  fx.env.BTCBOX_SUPPORT_ATTACHMENTS_ENABLED = '0';
+  assert.equal((await fx.run('support/messages', { session: 'owner' })).body.attachment_upload_enabled, false);
+  assert.equal((await fx.run('support/chat', { session: 'owner', body: { request_id: 'fixture-text-after', content: 'Text still works' } })).status, 200);
+  assert.equal((await fx.run('support/attachment', { session: 'owner', query })).status, 200);
 });

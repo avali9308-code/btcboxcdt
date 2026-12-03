@@ -26,6 +26,28 @@ signed object URLs are sent to clients. Downloads are private and not cached.
 4. To pause **new uploads**, unset the flag and redeploy. Text messaging remains
    independent; authorized reads of already-stored images remain available.
 
+## Test against a disposable local Storage service
+
+Start a fresh [local Supabase stack](https://supabase.com/docs/guides/local-development)
+and apply the bucket SQL to that stack only. Use local credentials; do not use a
+linked project, production credentials, or real users. The app's chat sessions
+and administrator memberships are fixtures; requests to Storage exercise the
+real service and PostgreSQL row-level security. Set these temporary variables:
+
+- `BTCBOX_TEST_SUPPORT_STORAGE_URL`: the local API origin, using `http://127.0.0.1`.
+- `BTCBOX_TEST_SUPPORT_SERVICE_KEY` and `BTCBOX_TEST_SUPPORT_ANON_KEY`:
+  the disposable stack's service-role and anonymous JWT keys.
+- `BTCBOX_TEST_SUPPORT_AUTHENTICATED_JWT`: a synthetic authenticated-role JWT
+  issued for that same local stack. This needs no email, OTP or real account.
+
+Run `node --test backend/tests/support-attachments-runtime.test.js` from the
+repository root. The real Storage test rejects non-loopback URLs. It checks
+the customer and permitted staff can read the same image, other customers and
+staff without support permissions cannot, direct or public Storage access is
+denied, and text chat still works when new uploads are disabled. It deletes
+its own synthetic image after the run. The real Storage test is skipped when
+the local URL is unset.
+
 ## Retention and limits
 
 The maximum decoded image size is 700 KiB; the existing API adapter retains its
