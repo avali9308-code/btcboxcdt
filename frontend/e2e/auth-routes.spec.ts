@@ -1934,10 +1934,10 @@ test("signed-in support keeps the conversation separate from unavailable public 
   let helpReads = 0;
   await page.route("**/api/support/faq", route => { helpReads++; return route.fulfill({ status: 503, json: { ok: false } }); });
   await page.goto("/support");
-  const chat = page.getByRole("region", { name: "Your conversation", exact: true });
+  const chat = page.getByRole("log", { name: "Your conversation", exact: true });
   const help = page.getByRole("region", { name: "Frequently asked questions", exact: true });
   await expect(chat.getByText("Synthetic support reply", { exact: true })).toBeVisible();
-  await expect(chat.getByRole("textbox")).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Type your message (1–2,000 characters)", exact: true })).toBeEnabled();
   await expect(help).toHaveCount(0);
   expect(helpReads).toBe(0);
   await page.getByRole("link", { name: "Frequently asked questions", exact: true }).click();

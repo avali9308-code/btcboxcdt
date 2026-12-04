@@ -1934,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "平仓单已成交，但仍有持仓，请查看持仓。",
   "Position closed.": "平仓已确认。",
   "Order cancellation confirmed in order history.": "订单历史已确认撤单。",
-  "Reference depth": "参考深度"
+  "Reference depth": "参考深度",
+  "Attach photo": "添加图片",
+  "Remove photo": "移除图片",
+  "Photo attachment": "图片附件",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "请选择小于 8 MB 的 JPEG、PNG 或 WebP 图片。",
+  "Could not load the photo. Try again.": "图片加载失败，请重试。"
 }

@@ -1581,9 +1581,9 @@ test("connected customer journey keeps context from Markets to accounts and help
   await expect(market.getByText("3,204.00",{exact:true})).toBeVisible();
   await checkWidth();
   await page.getByRole("banner").getByRole("link",{name:"Support",exact:true}).click();
-  await expect(main.getByRole("region",{name:"Your conversation"}).getByText("Synthetic conversation")).toBeVisible();
+  await expect(main.getByRole("log",{name:"Your conversation"}).getByText("Synthetic conversation")).toBeVisible();
   await main.getByRole("link",{name:"Frequently asked questions",exact:true}).click();
-  await expect(main.getByRole("region",{name:"Your conversation"})).toHaveCount(0);
+  await expect(main.getByRole("log",{name:"Your conversation"})).toHaveCount(0);
   await main.getByRole("button",{name:"Where is my withdrawal record?"}).click();
   await expect(main.getByText("Find it in Withdrawal history.")).toBeVisible();
   await main.getByRole("link",{name:"Trust centre",exact:true}).click();

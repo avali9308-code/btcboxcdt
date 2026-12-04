@@ -1934,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "L’ordine di chiusura è stato eseguito, ma resta una posizione. Controlla le posizioni.",
   "Position closed.": "Posizione chiusa.",
   "Order cancellation confirmed in order history.": "Annullamento confermato nello storico degli ordini.",
-  "Reference depth": "Profondità di riferimento"
+  "Reference depth": "Profondità di riferimento",
+  "Attach photo": "Allega immagine",
+  "Remove photo": "Rimuovi immagine",
+  "Photo attachment": "Immagine allegata",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Scegli un'immagine JPEG, PNG o WebP di dimensioni inferiori a 8 MB.",
+  "Could not load the photo. Try again.": "Impossibile caricare l'immagine. Riprova."
 }

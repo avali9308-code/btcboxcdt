@@ -1934,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "決済注文は約定しましたが、ポジションが残っています。保有ポジションをご確認ください。",
   "Position closed.": "ポジションを決済しました。",
   "Order cancellation confirmed in order history.": "注文履歴で取消を確認しました。",
-  "Reference depth": "参照板情報"
+  "Reference depth": "参照板情報",
+  "Attach photo": "画像を添付",
+  "Remove photo": "画像を削除",
+  "Photo attachment": "添付画像",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "8 MB 未満の JPEG、PNG、または WebP 画像を選んでください。",
+  "Could not load the photo. Try again.": "画像を読み込めませんでした。もう一度お試しください。"
 }

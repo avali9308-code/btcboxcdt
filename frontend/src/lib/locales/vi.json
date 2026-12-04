@@ -1934,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "Lệnh đóng đã khớp nhưng vẫn còn vị thế. Hãy kiểm tra vị thế.",
   "Position closed.": "Đã đóng vị thế.",
   "Order cancellation confirmed in order history.": "Đã xác nhận hủy lệnh trong lịch sử lệnh.",
-  "Reference depth": "Độ sâu tham chiếu"
+  "Reference depth": "Độ sâu tham chiếu",
+  "Attach photo": "Đính kèm ảnh",
+  "Remove photo": "Xóa ảnh",
+  "Photo attachment": "Ảnh đính kèm",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Chọn ảnh JPEG, PNG hoặc WebP dưới 8 MB.",
+  "Could not load the photo. Try again.": "Không tải được ảnh. Vui lòng thử lại."
 }

@@ -31,6 +31,7 @@ export const SUB_PAGE_ROUTES = [
   "/earn",
   "/support",
   "/support/help",
+  "/support/chat",
   "/rewards",
   "/address-book",
   "/fund-password",

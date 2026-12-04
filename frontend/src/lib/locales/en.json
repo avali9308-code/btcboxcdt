@@ -1934,5 +1934,10 @@
   "Close order filled, but a position remains. Check Positions.": "Close order filled, but a position remains. Check Positions.",
   "Position closed.": "Position closed.",
   "Order cancellation confirmed in order history.": "Order cancellation confirmed in order history.",
-  "Reference depth": "Reference depth"
+  "Reference depth": "Reference depth",
+  "Attach photo": "Attach photo",
+  "Remove photo": "Remove photo",
+  "Photo attachment": "Photo attachment",
+  "Choose a JPEG, PNG or WebP image under 8 MB.": "Choose a JPEG, PNG or WebP image under 8 MB.",
+  "Could not load the photo. Try again.": "Could not load the photo. Try again."
 }

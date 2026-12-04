@@ -125,6 +125,7 @@ function CustomerRoutes() {
     <Route path="/login" element={<AuthPage mode="login" />} /><Route path="/register" element={<AuthPage mode="register" />} /><Route path="/account-setup" element={<Navigate to="/me" replace />} /><Route path="/auth/react-callback" element={<AuthCallbackPage />} />
     <Route path="/kyc" element={<ProtectedAccountRoute><KycPage /></ProtectedAccountRoute>} />
     <Route path="/support" element={<SupportPage />} />
+    <Route path="/support/chat" element={<SupportPage />} />
     <Route path="/support/help" element={<SupportHelpPage />} />
     {/* Rewards shows only backend-reported values and an honest notice when the programme is not open. */}
     <Route path="/rewards" element={<RewardsPage />} />
