@@ -270,6 +270,7 @@ npm run test:e2e --prefix frontend -- -g "continuous responsive sweep /convert"
 | `/contract` | 永续合约 | — | 独立布局 |
 | `/kyc` | 身份验证 | P | |
 | `/support` | 客服 | — | 对话入口，不混排常见问题 |
+| `/support/chat` | 客服对话兼容入口 | — | 与 `/support` 同页；访客不读取私人消息 |
 | `/support/help` | 常见问题 | — | 公开文章，不加载私人对话 |
 | `/rewards` | 邀请返佣 | — | |
 | `/new-listings` | 新币上线 | — | |
