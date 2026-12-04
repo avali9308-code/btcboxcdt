@@ -1146,6 +1146,41 @@ function safeWithdrawalNetworks(networks) {
   }
   return result;
 }
+// Shared by customer and administrator saves; neither path can skip validation.
+function newPayoutAddress(body, withdrawalNetworks) {
+  const type = body.type === 'bank' ? 'bank' : 'crypto';
+  const note = String(body.note || '').trim().slice(0,80);
+  let record;
+  if (type === 'crypto') {
+    const coin = String(body.coin || '').toUpperCase();
+    const network = String(body.network || '').toUpperCase();
+    const address = String(body.address || '').trim();
+    const allowed = safeWithdrawalNetworks(withdrawalNetworks);
+    if (!allowed[coin] || allowed[coin].indexOf(network) < 0) return {ok:false,msg:'Operation failed: coin and network do not match.'};
+    if (!isValidWithdrawalAddress(coin, network, address)) return {ok:false,msg:'Operation failed: invalid address format.'};
+    record = { id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'), type:type, coin:coin, network:network, address:address, note:note, created_at:nowStr(), flagged:false, blocked:false };
+  } else {
+    const holder=String(body.account_holder||'').trim().slice(0,120), bank=String(body.bank_name||'').trim().slice(0,120);
+    const account=String(body.account_number||'').replace(/\s/g,'').toUpperCase();
+    const iban=String(body.iban||'').replace(/\s/g,'').toUpperCase();
+    const routing=String(body.routing_number||'').replace(/\s/g,'');
+    const swift=String(body.swift||'').trim().toUpperCase();
+    const bankAddress=String(body.bank_address||'').trim().slice(0,240);
+    const country=String(body.country||'').trim().toUpperCase().slice(0,2);
+    const validIban=!iban || isValidIban(iban);
+    if (!holder || !bank || (!account && !iban) || (account && !/^[A-Z0-9]{4,34}$/.test(account)) ||
+        !validIban || (routing && !/^\d{9}$/.test(routing)) ||
+        (swift && !/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) ||
+        (country && !/^[A-Z]{2}$/.test(country))) {
+      return {ok:false,msg:'Operation failed: please check your bank account details.'};
+    }
+    record={id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'),type:type,account_holder:holder,bank_name:bank,
+      account_number:account,iban:iban,routing_number:routing,swift:swift,bank_address:bankAddress,country:country,
+      note:note,created_at:nowStr(),flagged:false,blocked:false};
+  }
+  return {ok:true,record:record};
+}
+
 function isValidWithdrawalAddress(coin, network, address) {
   if (!SUPPORTED_LEDGER_ASSETS.has(coin) || !(WITHDRAWAL_ASSET_NETWORKS[coin] || []).includes(network)) return false;
   const validator = WITHDRAWAL_NETWORK_ADDRESS_VALIDATORS[network];
@@ -2554,36 +2589,9 @@ async function handleRequest(event, context) {
   // ---------- POST /api/addresses ----------
   if (path === 'addresses' && method === 'POST') {
     if (!user) return json({ ok: false, msg: 'Not signed in.', need_login: true }, 401);
-    const type = body.type === 'bank' ? 'bank' : 'crypto';
-    const note = String(body.note || '').trim().slice(0,80);
-    let record;
-    if (type === 'crypto') {
-      const coin = String(body.coin || '').toUpperCase();
-      const network = String(body.network || '').toUpperCase();
-      const address = String(body.address || '').trim();
-      const allowed = safeWithdrawalNetworks(db.withdrawal_networks);
-      if (!allowed[coin] || allowed[coin].indexOf(network) < 0) return json({ok:false,msg:'Operation failed: coin and network do not match.'},400);
-      if (!isValidWithdrawalAddress(coin, network, address)) return json({ok:false,msg:'Operation failed: invalid address format.'},400);
-      record = { id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'), type:type, coin:coin, network:network, address:address, note:note, created_at:nowStr(), flagged:false, blocked:false };
-    } else {
-      const holder=String(body.account_holder||'').trim().slice(0,120), bank=String(body.bank_name||'').trim().slice(0,120);
-      const account=String(body.account_number||'').replace(/\s/g,'').toUpperCase();
-      const iban=String(body.iban||'').replace(/\s/g,'').toUpperCase();
-      const routing=String(body.routing_number||'').replace(/\s/g,'');
-      const swift=String(body.swift||'').trim().toUpperCase();
-      const bankAddress=String(body.bank_address||'').trim().slice(0,240);
-      const country=String(body.country||'').trim().toUpperCase().slice(0,2);
-      const validIban=!iban || isValidIban(iban);
-      if (!holder || !bank || (!account && !iban) || (account && !/^[A-Z0-9]{4,34}$/.test(account)) ||
-          !validIban || (routing && !/^\d{9}$/.test(routing)) ||
-          (swift && !/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(swift)) ||
-          (country && !/^[A-Z]{2}$/.test(country))) {
-        return json({ok:false,msg:'Operation failed: please check your bank account details.'},400);
-      }
-      record={id:'A'+Date.now()+crypto.randomBytes(3).toString('hex'),type:type,account_holder:holder,bank_name:bank,
-        account_number:account,iban:iban,routing_number:routing,swift:swift,bank_address:bankAddress,country:country,
-        note:note,created_at:nowStr(),flagged:false,blocked:false};
-    }
+    const candidate = newPayoutAddress(body, db.withdrawal_networks);
+    if (!candidate.ok) return json(candidate, 400);
+    const record = candidate.record;
     if (!Array.isArray(user.addresses)) user.addresses=[];
     user.addresses.push(record);
     if (!Array.isArray(user.address_audit)) user.address_audit=[];
@@ -4197,6 +4205,7 @@ async function handleRequest(event, context) {
       if (route === 'deposit/confirm' && verb === 'POST') return 'deposits.review';
       if (route === 'addresses' && verb === 'GET') return 'payout_addresses.read_sensitive';
       if (route === 'address/manage' && verb === 'POST') return 'payout_addresses.manage';
+      if (route === 'address/create' && (verb === 'GET' || verb === 'POST')) return 'payout_addresses.manage';
       if (route === 'withdrawals' && verb === 'GET') return 'withdrawals.read';
       if (['withdraw/approve','withdraw/reject','withdraw/mark-paid'].includes(route) && verb === 'POST') return 'withdrawals.review';
       if (route === 'orders' && verb === 'GET') return 'orders.read';
@@ -4914,6 +4923,39 @@ async function handleRequest(event, context) {
       list.sort(function(a,b){return a.created_at < b.created_at ? 1 : -1;});
       return json({ok:true,addresses:list.slice(0,500)});
     }
+    // Admin additions use the same address book and validation as customer additions.
+    if (sub === 'address/create' && (method === 'GET' || method === 'POST')) {
+      if (!hasAdminPermission(adminMembership, 'users.read') || !hasAdminPermission(adminMembership, 'payout_addresses.read_sensitive')) {
+        return json({ok:false,code:'ADMIN_PERMISSION_DENIED',msg:'Administrator permission denied.'},403);
+      }
+      if (method === 'GET') return json({ok:true,allowed_networks:safeWithdrawalNetworks(db.withdrawal_networks)});
+      const uid = typeof body.uid === 'string' ? body.uid : '';
+      const target = /^[A-Za-z0-9_:\-]{1,96}$/.test(uid) && Object.hasOwn(db.users,uid) ? db.users[uid] : null;
+      if (!target || String(target.uid) !== uid) return json({ok:false,msg:'User not found.'},404);
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (!reason || reason.length > 200) return json({ok:false,msg:'A reason is required for this administrator change.'},400);
+      if (body.type !== 'bank' && body.type !== 'crypto') return json({ok:false,msg:'Select a payout address type.'},400);
+      const candidate = newPayoutAddress(body, db.withdrawal_networks);
+      if (!candidate.ok) return json(candidate,400);
+      const record = candidate.record;
+      const destinationKeys = record.type === 'crypto' ? ['coin','network','address']
+        : ['account_holder','bank_name','account_number','iban','routing_number','swift','bank_address','country'];
+      if (!Array.isArray(target.addresses)) target.addresses=[];
+      const duplicate=target.addresses.find(a=>a.type===record.type&&destinationKeys.every(k=>String(a[k]||'')===String(record[k]||'')));
+      if (duplicate) {
+        if (duplicate.blocked || duplicate.unbound) return json({ok:false,msg:'This payout destination is blocked or unbound.'},409);
+        return json({ok:true,duplicate:true,address:Object.assign({},duplicate,{uid:uid})});
+      }
+      target.addresses.push(record);
+      if (!Array.isArray(target.address_audit)) target.address_audit=[];
+      target.address_audit.push({id:'L'+Date.now()+crypto.randomBytes(3).toString('hex'),action:'created',address_id:record.id,by:adminUserId,time:nowStr(),detail:reason});
+      await auditAdmin('address_create',uid,JSON.stringify({address_id:record.id,type:record.type,reason:reason}),adminUserId);
+      try { await saveDB(db); }
+      catch (_) { return json({ok:false,msg:'Saving was not confirmed. Refresh the address book before retrying.'},503); }
+      const auditFlush=await flushAdminAuditOutbox();
+      return json({ok:true,duplicate:false,address:Object.assign({},record,{uid:uid}),audit_sync_pending:auditFlush.pending});
+    }
+
     // POST /api/admin/address/manage — immutable for users, admin actions are audited
     if (sub === 'address/manage' && method === 'POST') {
       const target=Object.values(db.users).find(function(u){return (u.addresses||[]).some(function(a){return a.id===body.id;});});

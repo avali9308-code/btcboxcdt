@@ -1802,6 +1802,14 @@ export async function markAdminSupportRead(token: string, uid: string) {
 export async function getAdminAddresses(token: string, signal?: AbortSignal) {
   return adminRequest<{ ok: true; addresses: AdminPayoutAddress[] }>(token, "admin/addresses", { signal });
 }
+export async function getAdminPayoutAddressNetworks(token: string, signal?: AbortSignal) {
+  return adminRequest<{ ok: true; allowed_networks: Record<string,string[]> }>(token, "admin/address/create", { signal });
+}
+export async function createAdminPayoutAddress(token: string, input: Record<string,string>) {
+  return adminRequest<{ ok: true; duplicate: boolean; address: AdminPayoutAddress; audit_sync_pending?: boolean }>(
+    token, "admin/address/create", { method:"POST", body:input },
+  );
+}
 export async function manageAdminAddress(token: string, input: {
   id: string; action: "update" | "delete"; reason: string;
   account_holder?: string; bank_name?: string; account_number?: string; iban?: string;
