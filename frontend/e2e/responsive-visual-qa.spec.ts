@@ -1549,3 +1549,71 @@ test("withdraw routes isolate crypto, bank, and records without sending funds @r
   expect(formReads).toBe(beforeHistory);
   expect(writes).toEqual([]);
 });
+
+test("connected customer journey keeps context from Markets to accounts and help", async ({page},info) => {
+  const phone=info.project.name==="mobile-chromium";
+  const width=phone?390:1440;
+  await page.setViewportSize({width,height:phone?750:900});
+  await installVisualApiMocks(page);
+  await page.route("**/api/market",route=>{
+    const ts=Math.floor(Date.now()/1000);
+    return route.fulfill({json:{ok:true,markets:[
+      {sym:"BTC",price:65150,chg:1,high:66000,low:64000,vol:"500000",source:"provider"},
+      {sym:"ETH",price:3204,chg:-.8,high:3400,low:3100,vol:"300000",source:"provider"},
+    ],data:{BTC:{ts,source:"provider"},ETH:{ts,source:"provider"}}}});
+  });
+  await page.route("**/api/support/faq",route=>route.fulfill({json:{ok:true,entries:[{id:"journey-faq",question:"Where is my withdrawal record?",answer:"Find it in Withdrawal history.",order:1}]}}));
+  await page.route("**/api/support/messages",route=>route.fulfill({json:{ok:true,messages:[{id:"journey-reply",from:"admin",content:"Synthetic conversation",time:"2026-11-03T00:00:00Z"}]}}));
+  const mutations:string[]=[];
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if(path.startsWith("/api/")&&request.method()!=="GET")mutations.push(path);
+  });
+  const checkWidth=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  const visibleLink=(name:string)=>page.getByRole("link",{name,exact:true}).filter({visible:true}).first();
+  const main=page.getByRole("main");
+  await page.goto("/home");
+  const nav=phone?page.getByRole("navigation",{name:"Primary navigation"}):page.getByRole("banner");
+  await nav.getByRole("link",{name:"Markets",exact:true}).click();
+  const search=main.getByRole("searchbox",{name:"Search symbol"});
+  await search.fill("ETH/USDT");
+  const market=page.getByTestId(phone?"mobile-market-list":"desktop-market-table");
+  await expect(market.getByText("3,204.00",{exact:true})).toBeVisible();
+  await checkWidth();
+  await page.getByRole("banner").getByRole("link",{name:"Support",exact:true}).click();
+  await expect(main.getByRole("region",{name:"Your conversation"}).getByText("Synthetic conversation")).toBeVisible();
+  await main.getByRole("link",{name:"Frequently asked questions",exact:true}).click();
+  await expect(main.getByRole("region",{name:"Your conversation"})).toHaveCount(0);
+  await main.getByRole("button",{name:"Where is my withdrawal record?"}).click();
+  await expect(main.getByText("Find it in Withdrawal history.")).toBeVisible();
+  await main.getByRole("link",{name:"Trust centre",exact:true}).click();
+  await page.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/support\/help$/);
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await main.getByRole("button",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/markets\?q=/);
+  await expect(search).toHaveValue("ETH/USDT");
+  await market.locator('a[href="/trade/ETHUSDT"]').first().click();
+  await expect(page).toHaveURL(/\/trade\/ETHUSDT$/);
+  await visibleLink("Assets").click();
+  const total=main.getByRole("region",{name:"Estimated total value"});
+  await expect(total.getByText("15,525",{exact:true})).toBeVisible();
+  const hide=total.getByRole("button",{name:"Toggle balance visibility"});
+  await hide.click();
+  await total.getByRole("link",{name:"Withdraw",exact:true}).click();
+  const tabs=main.getByRole("navigation",{name:"Withdraw",exact:true});
+  await tabs.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(main.getByRole("region",{name:"Withdrawal history"})).toBeVisible();
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/assets$/);
+  await expect(hide).toHaveAttribute("aria-pressed","true");
+  const profile=phone?nav.getByRole("link",{name:"My",exact:true}):page.getByRole("banner").locator('a[href="/me"]');
+  await profile.click();
+  await expect(main.getByRole("heading",{name:"My account",exact:true})).toBeVisible();
+  await main.getByRole("link",{name:"Withdrawal history",exact:true}).click();
+  await expect(main.locator("#withdrawal-history-title")).toBeVisible();
+  await main.getByRole("link",{name:"Back",exact:true}).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await checkWidth();
+  expect(mutations).toEqual([]);
+});

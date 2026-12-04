@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { ChevronRight, CircleDollarSign, FileText, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
+import { supportReturnPath } from "../../lib/supportNavigation";
 import { useI18n } from "../../lib/i18n";
 import { TrustPage } from "./TrustLayout";
 
@@ -19,12 +20,15 @@ const ENTRIES = [
 export function TrustCenterPage() {
   const { t } = useI18n();
   const { state } = useLocation();
-  const from = (state as {from?:string}|null)?.from;
- const backTo = from === "/support/help" || from === "/support" ? from : "/me";
+  const routeState = state as {from?:string;supportFrom?:unknown}|null;
+  const from = routeState?.from;
+  const backTo = from === "/support/help" || from === "/support" ? from : "/me";
+  const backState = backTo === "/me" ? undefined : {from:supportReturnPath({from:routeState?.supportFrom})};
   return (
     <TrustPage
       title="Trust centre"
       backTo={backTo}
+      backState={backState}
     >
       <div className="divide-y divide-brand-border/60">
         {ENTRIES.map((entry) => (

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Landmark, TrendingUp, TrendingDown, Clock3, ShieldAlert, ChevronRight, ChevronDown, ChevronsLeft, ChevronsRight, KeyRound, Copy, Check, Plus, Minus, History, WifiOff, Search } from "lucide-react";
 import { ApiError, getAccount, getOrders, getMarkets, getSpotMarketPairs, getKlines, getOrderBook, getUsdtUsdRate, getTradingStatus, submitSpotOrder, cancelSpotOrder, getDepositAddress, getSavedCryptoAddresses, getWithdrawalConfig, getWithdrawalHistoryPage, hasRecordedWithdrawal, submitWithdrawal, getInternalConversionQuote, submitInternalConversion, getEarnCatalog, submitEarnAction, getSupportUnread, getPublicConfig, submitBankWithdrawal, type EarnProduct, type EarnPosition, type SavedCryptoAddress, type BankAddress, type AccountBalance, type AccountSnapshot, type DepositRecord, type OrderRecord, type MarketTicker, type SpotMarketPair, type MarketCandle, type OrderBookSnapshot, type TradingStatus, type WithdrawalConfig, type WithdrawalRecord, submitKyc } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { supportReturnPath } from "../../lib/supportNavigation";
 import { DEV_ACCOUNT_PLACEHOLDER, DEV_OPEN_ACCOUNT_PAGES } from "../../lib/devAccess";
 import { useAuthDialog } from "../../lib/auth-dialog";
 import { ChartDrawer } from "../trade/ChartDrawer";
@@ -1288,11 +1289,10 @@ export function SupportPage(){
  const {t}=useI18n();
  const navigate=useNavigate();
  const location=useLocation();
- const requestedBack=(location.state as {from?:string}|null)?.from;
- const supportBackTo=requestedBack==="/home"||requestedBack==="/me"?requestedBack:"/me";
+ const supportBackTo=supportReturnPath(location.state);
  const {status}=useAuth();
- return <PageFrame title="Customer support" tone="support" className="support-help-page" onBack={()=>navigate(supportBackTo, { replace: true })}
-  action={<Link to="/support/help" className="inline-flex min-h-11 items-center gap-1.5 rounded px-1 text-sm text-brand-text-secondary hover:text-brand-text focus-visible:outline-brand-accent">{t("Frequently asked questions")}<ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0"/></Link>}>
+ return <PageFrame title="Customer support" tone="support" className="support-help-page" stackActionOnMobile onBack={()=>navigate(supportBackTo, { replace: true })}
+  action={<Link to="/support/help" state={{from:supportBackTo}} className="inline-flex min-h-11 items-center gap-1.5 rounded px-1 text-sm text-brand-text-secondary hover:text-brand-text focus-visible:outline-brand-accent">{t("Frequently asked questions")}<ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0"/></Link>}>
   {status==="authenticated"?<SupportChat />:status==="loading"?<AuthRestoreState />:
    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border pb-4">
     <div className="flex min-w-0 items-center gap-2.5"><Headset aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-text-muted"/><h2 className="text-sm font-semibold text-brand-text">{t("Contact support")}</h2></div>
@@ -1303,9 +1303,11 @@ export function SupportPage(){
 
 export function SupportHelpPage(){
  const {t}=useI18n();
- return <PageFrame title="Frequently asked questions" tone="support" className="support-help-page" backTo="/support">
+ const {state}=useLocation();
+ const from=supportReturnPath(state);
+ return <PageFrame title="Frequently asked questions" tone="support" className="support-help-page" backTo="/support" backState={{from}}>
   <SupportFaq />
-  <Link to="/trust" state={{from:"/support/help"}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
+  <Link to="/trust" state={{from:"/support/help",supportFrom:from}} className="flex min-h-12 min-w-0 items-center gap-2.5 border-t border-brand-border px-1 text-sm text-brand-text-muted hover:text-brand-text focus-visible:outline-brand-accent">
    <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0"/><span className="min-w-0 flex-1">{t("Trust centre")}</span><ChevronRight aria-hidden="true" className="h-4 w-4"/>
   </Link>
  </PageFrame>;

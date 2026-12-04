@@ -33,7 +33,7 @@ export function Topbar() {
   const { t } = useI18n();
   const { status, email } = useAuth();
   const { openAuthDialog } = useAuthDialog();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const authenticated = status === "authenticated";
   const active = activeProduct(pathname);
@@ -174,6 +174,7 @@ export function Topbar() {
 
         <Link
           to="/support"
+          state={{from:pathname+(pathname==="/markets"?search:"")}}
           aria-label={t("Support")}
           title={t("Support")}
           className="relative flex h-8 w-8 items-center justify-center rounded-md text-brand-text-muted transition-colors hover:bg-white/[0.06] hover:text-brand-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-accent/60"
