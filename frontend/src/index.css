@@ -333,6 +333,9 @@ a, button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   font-family: "Inter", "Noto Sans SC", "Noto Sans JP", system-ui, sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
 }
+:lang(ja) .market-reading-surface {
+  font-family: "Inter", "Noto Sans JP", "Noto Sans SC", system-ui, sans-serif;
+}
 .market-price { font-weight: 650; letter-spacing: -.02em; }
 /* The phone quote columns are deliberately independent of the desktop table. */
 .market-mobile-grid {

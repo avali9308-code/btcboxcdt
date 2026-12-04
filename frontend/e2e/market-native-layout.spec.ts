@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 async function quotes(page: Page, hold?: Promise<void>) {
@@ -98,4 +99,77 @@ test("connecting text is static and the blue indicator is absent",async ({page})
     await expect(status.locator('span[aria-hidden="true"]')).toHaveCount(0);
   }finally{release();}
   await expect(page.getByTestId("public-market-page").getByText("Live market",{exact:true})).toBeVisible();
+});
+
+const languages = [
+  ["en","en-US"],["zh-CN","zh-CN"],["ja","ja-JP"],["es","es-ES"],
+  ["pt","pt-PT"],["it","it-IT"],["de","de-DE"],
+] as const;
+
+function localeDictionary(key:string):Record<string,string>{
+  return JSON.parse(readFileSync(new URL("../src/lib/locales/"+key+".json",import.meta.url),"utf8"));
+}
+
+for(const [code,locale] of languages){
+  test("localized Markets uses "+code+" labels, numbers, and safe widths",async ({page},info)=>{
+    const mobile=info.project.name==="mobile-chromium";
+    const width=mobile?320:768;
+    const words=localeDictionary(code);
+    await page.addInitScript(language=>localStorage.setItem("btcbox-language",language),code);
+    await page.setViewportSize({width,height:720});
+    await quotes(page);
+    await page.goto("/markets");
+    await expect(page.locator("html")).toHaveAttribute("lang",locale);
+    const main=page.getByRole("main");
+    const region=main.getByTestId(mobile?"mobile-market-list":"desktop-market-table");
+    await expect(region).toBeVisible();
+    await expect(main.getByRole("heading",{name:words["Markets"],exact:true})).toBeVisible();
+    await expect(main.getByRole("searchbox",{name:words["Search symbol"],exact:true})).toBeVisible();
+    const sort=main.getByRole("combobox",{name:words["Sort by"],exact:true});
+    await expect(sort).toBeVisible();
+    await expect(sort.locator("option[value=volume]")).toHaveText(words["24h turnover (USDT)"]);
+    await sort.selectOption("price");
+    const quote=region.locator(".market-price").first();
+    await expect(quote).toHaveText(new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:2}).format(64001));
+    const star=region.getByRole("button",{name:words["Add to favorites"]+" ETH",exact:true});
+    await star.click();
+    await expect(region.getByRole("button",{name:words["Remove from favorites"]+" ETH",exact:true})).toHaveAttribute("aria-pressed","true");
+    const favorites=main.getByRole("button",{name:words["Favorites"],exact:true});
+    await favorites.click();
+    await expect(region.locator(".market-price")).toHaveCount(1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    if(mobile){
+      const controls=main.getByRole("group",{name:words["Spot markets"]});
+      const box=(await controls.boundingBox())!;
+      const sortBox=(await sort.boundingBox())!;
+      expect(box.x+box.width).toBeLessThanOrEqual(sortBox.x+1);
+      expect(sortBox.x+sortBox.width).toBeLessThanOrEqual(width);
+    }else{
+      const overflow=await region.getByRole("columnheader").evaluateAll(els=>els.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent));
+      expect(overflow,"Translated headers must wrap within their columns").toEqual([]);
+    }
+    if(code==="ja"){
+      const stack=await quote.evaluate(el=>getComputedStyle(el).fontFamily);
+      expect(stack.indexOf("Noto Sans JP")).toBeLessThan(stack.indexOf("Noto Sans SC"));
+    }
+  });
+}
+
+test("changing the visible language preserves market search and sort",async ({page})=>{
+  const de=localeDictionary("de");
+  const ja=localeDictionary("ja");
+  await quotes(page);
+  await page.goto("/markets?q=ETH%2FUSDT");
+  const main=page.getByRole("main");
+  await main.getByRole("combobox",{name:"Sort by",exact:true}).selectOption("price");
+  await page.getByRole("button",{name:"Language",exact:true}).click();
+  await page.getByRole("option",{name:/Deutsch/}).click();
+  await expect(page.locator("html")).toHaveAttribute("lang","de-DE");
+  await expect(main.getByRole("searchbox",{name:de["Search symbol"]})).toHaveValue("ETH/USDT");
+  await expect(main.getByRole("combobox",{name:de["Sort by"]})).toHaveValue("price");
+  await page.getByRole("button",{name:de["Language"],exact:true}).click();
+  await page.getByRole("option",{name:/日本語/}).click();
+  await expect(page.locator("html")).toHaveAttribute("lang","ja-JP");
+  await expect(main.getByRole("searchbox",{name:ja["Search symbol"]})).toHaveValue("ETH/USDT");
+  await expect(main.getByRole("combobox",{name:ja["Sort by"]})).toHaveValue("price");
 });
