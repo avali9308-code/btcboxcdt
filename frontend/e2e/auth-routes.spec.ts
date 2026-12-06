@@ -54,6 +54,20 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/orders", route => route.fulfill({ status: 401, json: { ok: false, need_login: true, msg: "Sign in to view orders." } }));
 });
 
+test("wallet sign-in stays disabled when provider availability is unknown", async ({ page }) => {
+  await page.route("**/api/auth-client-config", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", json: {
+      ok: true, supabase_url: "https://btcbox-e2e.invalid",
+      publishable_key: "e2e-anon-key-not-valid-for-production",
+      google_enabled: false, wallet_enabled: null,
+    } });
+  });
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Google" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Wallet" })).toBeDisabled();
+  await expect(page.getByText("Wallet sign-in is temporarily unavailable.")).toBeVisible();
+});
+
 test("login route exposes BTCBOX username/email, Google and wallet sign-in", async ({ page }) => {
   await page.goto("/login");
 
